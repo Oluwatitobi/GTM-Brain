@@ -1,32 +1,33 @@
-﻿# Supabase setup
+# Account setup for the workspace owner
 
-The integration code is ready. No Supabase project is connected or schema applied yet.
+Visitors sign in or create an account. They do not configure their own Supabase project.
 
-1. Create or select your Supabase project.
-2. Run `supabase/migrations/202611070001_gtm_brains.sql` once in the project's SQL Editor (or apply it as a migration).
-3. Enable email/password authentication under Authentication. Set the Site URL and allowed confirmation redirects to the deployed app URL. If using local development, serve the app over localhost HTTP instead of file:// for a stable origin. New accounts may need email confirmation, depending on your project settings.
-4. In the app, open **Cloud account**. Enter the project's HTTPS URL and **publishable key** (or legacy **anon** key). Do not use a secret/service_role key. These public values are saved in this browser, not committed to source.
-5. Create an account or sign in. Your Supabase Auth account is separate from the account used to open a private Sites app.
-6. If no cloud record exists, explicitly choose **Upload current workspace** or **Start empty**.
-7. To use another device, enter the same project connection details and sign in to the same account.
+1. Select one Supabase project and apply `supabase/migrations/202611070001_gtm_brains.sql` through its SQL Editor or migration tooling. Confirm RLS and the save RPC are active.
+2. Set `url` and `key` in `dist/auth-config.js` to that project's HTTPS URL and public publishable key (or legacy anon key). These browser-safe values are public in the deployed bundle. Never use a secret, service_role key, or database password. Both values are currently blank; live login is not configured.
+3. Enable email/password signup in Supabase Authentication. Set the Site URL to `https://iconic-gtm-context.ovalwhale8.chatgpt.site/` and allow both that exact URL and `https://iconic-gtm-context.ovalwhale8.chatgpt.site/?flow=recovery` as redirects. For local tests, serve `dist` over localhost HTTP and add its origin and recovery URL separately; do not use file://.
+4. Keep the standard Supabase confirmation/recovery templates that return through its verification endpoint. The browser SDK detects callbacks and exchanges PKCE codes. Users should open confirmation and reset links in the same browser where they started the request. Expired or cross-browser PKCE links may need a new request.
+5. Google is optional. Configure the provider and authorized callback in Supabase/Google first, then set `googleEnabled: true`. It remains hidden while false. No Google provider has been verified.
+6. Run `npm ci`, `npm test`, and `node verify.cjs`. Optional native Chrome checks: `npm run test:browser` (set `CHROME_PATH` outside Windows).
+7. Verify real signup, email confirmation, sign-in, sign-out, password reset/update, and cross-device sync against the owner's project. Verify that one user's token cannot read or write another user's row. Mocked tests do not prove live RLS or provider configuration.
+8. Compare current hosted source before publishing through Sites, reusing `.openai/hosting.json`. Preserve the current audience. Sites access and Supabase accounts are separate: the current hosting audience still permits only the owner.
 
-## Storage behavior
+## Existing data and caches
 
-One `gtm_brains` row holds each authenticated user's company workspaces, knowledge, prospects, drafts, and activity as JSON. This preserves the current app model; it is not a normalized CRM or multi-user team-sharing implementation.
+Central configuration takes precedence over old browser project settings. When central values are blank, a validated `context-supabase-config-v1` browser connection remains a compatibility fallback. An invalid central configuration fails closed rather than falling back to another project. Existing settings and local data are never deleted automatically.
 
-Row Level Security restricts reads/writes to `auth.uid() = user_id`; anonymous database access has no table grants. No admin credentials are needed in the browser. The save RPC uses an expected revision to prevent silent stale-device overwrites.
+One `gtm_brains` row contains each user's companies, notes, prospects, drafts, and activity. RLS and the expected-revision save RPC protect access and prevent silent overwrites. Cache keys remain scoped by project URL and user ID. Signing out hides and clears rendered workspace content, retaining pending account caches for the same user's next sign-in.
 
-Changes are also cached in this browser per project and user. Network failures retain pending changes; use **Sync now** to retry. When conflicts occur, export the current workspace, then load the cloud version and manually reapply wanted edits. The app does not merge concurrent edits automatically. Other devices load the latest data on sign-in or **Reload cloud version**; live Realtime push is not configured.
+For an empty cloud account, choose **Start a new workspace** or explicitly **Import saved browser workspace** if the old data belongs to you. No legacy company data is loaded into a new account automatically. Import retains the original browser backup. Existing cloud accounts load their own record and unsynced cache.
 
-Signing out returns to the original local browser workspace. It does not copy the signed-in user's cloud data into the shared local workspace. Account-specific pending caches remain on the device for recovery after that account signs in again.
+Failed saves stay in the account cache; use **Account → Sync now** to retry. Conflicts pause writes: export current work, then load the cloud version. There is no automatic merge or Realtime push. Export backups for important changes.
 
-## Validation
+## Verification status
 
-`node verify.cjs` checks existing app behavior. `node --test cloud-sync.test.cjs` checks serialized writes, latest-edit retention, retry after network failure, revision conflicts, session stops, user-scoped reads, and invalid server responses.
-
-A live authentication/database test and row-level-policy test require the user's project and migration. Browser visual QA is not yet completed. AI generation remains separate and is not added by this database integration.
+See `docs/LOGIN-PROGRESS.md` for the latest checkpoint and environment blockers. Live Supabase configuration, live RLS checks, visual QA, and publication remain pending. AI generation is separate from this login change.
 
 Official references:
-- https://supabase.com/docs/guides/getting-started/api-keys
-- https://supabase.com/docs/guides/database/postgres/row-level-security
-- https://supabase.com/docs/reference/javascript/auth-signinwithpassword
+- [API keys](https://supabase.com/docs/guides/api/api-keys)
+- [Auth events](https://supabase.com/docs/reference/javascript/auth-onauthstatechange)
+- [Sign up and confirmation redirects](https://supabase.com/docs/reference/javascript/auth-signup)
+- [Password recovery](https://supabase.com/docs/reference/javascript/auth-resetpasswordforemail)
+- [RLS](https://supabase.com/docs/guides/database/postgres/row-level-security)

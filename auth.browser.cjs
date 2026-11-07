@@ -1,0 +1,200 @@
+// DOM regression tests in the installed Chrome, without downloading test tools.
+const {test} = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const http = require('node:http');
+const {spawn} = require('node:child_process');
+const os = require('node:os');
+const path = require('node:path');
+
+function browserTests(createFixture, origin = location.origin) {
+  const results = [];
+  const check = (condition, message) => { if (!condition) throw Error(message); };
+  const settle = async () => { for (let i = 0; i < 5; i++) await new Promise(r => setTimeout(r, 0)); };
+  const config = {url: 'https://test.supabase.co', key: 'sb_publishable_test'};
+  let frame;
+  async function fixture(options = {}) {
+    if (createFixture) { const f = await createFixture({config, ...options}); await settle(); return f; }
+    frame?.remove(); frame = document.createElement('iframe'); document.body.append(frame);
+    const loaded = new Promise(resolve => frame.onload = resolve);
+    frame.src = '/?fixture=' + encodeURIComponent(JSON.stringify({config, ...options}));
+    await loaded; await settle();
+    return {w: frame.contentWindow, d: frame.contentDocument, api: frame.contentWindow.testApi};
+  }
+  async function run(name, fn) {
+    try { await fn(); results.push({name, pass: true}); }
+    catch (e) { results.push({name, pass: false, error: e.stack || e.message}); }
+  }
+  const click = (d, id) => { const el = d.getElementById(id); check(el, 'Missing control: ' + id); el.click(); };
+  const submit = (w, d, id) => d.getElementById(id).dispatchEvent(new w.Event('submit', {bubbles: true, cancelable: true}));
+  return (async () => {
+    await run('signed-out gate hides legacy workspace and configuration fields', async () => {
+      const {w, d} = await fixture({legacy: true});
+      check(d.body.classList.contains('auth-locked'), 'Workspace was exposed');
+      check(d.getElementById('cloudAuthForm'), 'Sign-in form absent');
+      check(!d.getElementById('supabaseUrl'), 'Visitor connection form remains');
+      check(!d.querySelector('main').textContent.includes('Legacy private company'), 'Legacy data retained in rendered workspace');
+      check(!d.getElementById('googleSignIn'), 'Unconfigured Google button visible');
+      check(w.localStorage.getItem('context-gtm-brain-v1').includes('Legacy private company'), 'Legacy data was deleted');
+    });
+    await run('missing configuration and secret keys fail closed', async () => {
+      for (const value of [null, {...config, key: 'sb_secret_never'}, {...config, key: 'eyJheader.' + btoa(JSON.stringify({role: 'service_role'})) + '.signature'}]) {
+        const {d, api} = await fixture({config: value});
+        check(d.body.classList.contains('auth-locked'), 'Configuration failure exposed workspace');
+        check(!d.getElementById('cloudAuthForm'), 'Invalid config accepted');
+        check(api.creates === 0, 'Client created with invalid config');
+      }
+    });
+    await run('legacy configuration is retained and central configuration takes precedence', async () => {
+      let f = await fixture({config: null, savedConfig: config});
+      check(f.d.getElementById('cloudAuthForm'), 'Legacy connection lost');
+      f = await fixture({savedConfig: {url: 'https://old.supabase.co', key: 'sb_publishable_old'}});
+      check(f.api.url === config.url, 'Central config ignored');
+    });
+    await run('sign-up confirmation, auth errors, reset redirect and OAuth redirect', async () => {
+      const {w, d, api} = await fixture({config: {...config, googleEnabled: true}});
+      click(d, 'switchAuth'); d.getElementById('cloudEmail').value = 'person@example.com'; d.getElementById('cloudPassword').value = 'longpassword';
+      submit(w, d, 'cloudAuthForm'); await settle();
+      check(d.getElementById('accountGate').textContent.includes('confirm your account'), 'Confirmation message missing');
+      check(api.signup.options.emailRedirectTo === origin + '/', 'Confirmation redirect incorrect');
+      click(d, 'switchAuth'); api.authError = 'Invalid credentials <script>';
+      d.getElementById('cloudEmail').value = 'person@example.com'; d.getElementById('cloudPassword').value = 'longpassword';
+      submit(w, d, 'cloudAuthForm'); await settle();
+      check(d.getElementById('accountGate').textContent.includes(api.authError), 'Auth error missing');
+      check(!d.querySelector('#accountGate script'), 'Error injected markup');
+      api.authError = null; click(d, 'forgotPassword'); d.getElementById('cloudEmail').value = 'person@example.com';
+      submit(w, d, 'cloudAuthForm'); await settle();
+      check(api.reset.options.redirectTo === origin + '/?flow=recovery', 'Recovery redirect incorrect');
+      click(d, 'switchAuth'); click(d, 'googleSignIn'); await settle();
+      check(api.oauth.provider === 'google' && api.oauth.options.redirectTo === origin + '/', 'OAuth redirect incorrect');
+    });
+    await run('new accounts start empty and import requires an explicit choice', async () => {
+      const {d, api, w} = await fixture({legacy: true, session: {user: {id: 'new-user', email: 'new@example.com'}}});
+      check(!d.querySelector('main').textContent.includes('Legacy private company'), 'Automatic legacy import');
+      check(api.writes.length === 0, 'New account wrote legacy data');
+      click(d, 'uploadLocal'); await settle();
+      check(api.writes[0].p_payload.companies[0].name === 'Legacy private company', 'Explicit import failed');
+      check(w.localStorage.getItem('context-gtm-brain-v1'), 'Import deleted legacy backup');
+    });
+    await run('Start new workspace never imports legacy data', async () => {
+      const {d, api} = await fixture({legacy: true, session: {user: {id: 'new-user'}}});
+      click(d, 'startEmpty'); await settle();
+      check(api.writes[0].p_payload.companies[0].name === 'My company', 'New workspace contains old data');
+    });
+    await run('duplicate auth events do not reload; switching users ignores stale reads', async () => {
+      const {d, api} = await fixture({deferReads: true});
+      api.emit('SIGNED_IN', {user: {id: 'a'}}); await settle();
+      api.emit('SIGNED_IN', {user: {id: 'a'}}); await settle();
+      check(api.reads.length === 1, 'Duplicate session loaded twice');
+      api.emit('SIGNED_IN', {user: {id: 'b'}}); await settle();
+      api.resolveRead('b', 'B private workspace'); await settle();
+      api.resolveRead('a', 'A private workspace'); await settle();
+      check(d.querySelector('main').textContent.includes('B private workspace'), 'New user workspace lost');
+      check(!d.querySelector('main').textContent.includes('A private workspace'), 'Stale account leaked');
+      api.emit('SIGNED_OUT', null); await settle();
+      check(d.body.classList.contains('auth-locked'), 'Signout did not lock');
+      check(!d.querySelector('main').textContent.includes('B private workspace'), 'Signout retained private DOM');
+    });
+    await run('dirty caches remain isolated per user and revision conflicts pause saves', async () => {
+      const {d, api} = await fixture({dirtyUser: 'a', session: {user: {id: 'a'}}, existing: 'Cloud workspace'});
+      check(d.querySelector('main').textContent.includes('Unsynced A'), 'Pending cache lost');
+      check(d.getElementById('cloudBackup'), 'Conflict recovery absent');
+      check(api.writes.length === 0, 'Conflict overwrote server');
+      api.emit('SIGNED_IN', {user: {id: 'b'}}); await settle();
+      check(!d.querySelector('main').textContent.includes('Unsynced A'), 'Other account cache leaked');
+    });
+    await run('password recovery gates the workspace, validates confirmation and updates password', async () => {
+      const {w, d, api} = await fixture();
+      api.emit('PASSWORD_RECOVERY', {user: {id: 'recover-user'}}); await settle();
+      check(d.body.classList.contains('auth-locked'), 'Recovery exposed workspace');
+      d.getElementById('newPassword').value = 'newpassword'; d.getElementById('confirmPassword').value = 'different';
+      submit(w, d, 'passwordForm'); await settle();
+      check(!api.password, 'Mismatched password accepted');
+      d.getElementById('newPassword').value = 'newpassword'; d.getElementById('confirmPassword').value = 'newpassword';
+      submit(w, d, 'passwordForm'); await settle();
+      check(api.password === 'newpassword', 'Password not updated');
+      check(d.getElementById('startEmpty'), 'Workspace did not load after reset');
+    });
+    await run('expired callback reports an error and removes sensitive callback parameters', async () => {
+      const {d, w} = await fixture({callbackError: true});
+      check(d.getElementById('accountGate').textContent.includes('invalid or expired'), 'Expired callback not explained');
+      check(!w.location.hash && !w.location.search, 'Callback parameters remain');
+    });
+    frame?.remove();
+    if (createFixture) return results;
+    document.body.innerHTML = '<pre id="result"></pre>';
+    document.getElementById('result').textContent = btoa(unescape(encodeURIComponent(JSON.stringify(results))));
+  })();
+}
+
+function mockClient() {
+  const options = window.testOptions;
+  const brain = name => { const c = company(name); return {version: 1, selected: c.id, companies: [c]}; };
+  localStorage.clear();
+  if (options.legacy) localStorage.setItem(KEY, JSON.stringify(brain('Legacy private company')));
+  if (options.savedConfig) localStorage.setItem('context-supabase-config-v1', JSON.stringify(options.savedConfig));
+  if (options.dirtyUser) localStorage.setItem('context-supabase-user-v1:https://test.supabase.co:' + options.dirtyUser, JSON.stringify({data: brain('Unsynced A'), revision: 1, dirty: true}));
+  window.GTM_AUTH_CONFIG = options.config;
+  if (options.callbackError) history.replaceState(null, '', '/?error_description=expired#access_token=expired');
+  window.confirm = () => true;
+  const api = window.testApi = {creates: 0, writes: [], reads: []};
+  let listener;
+  const pending = new Map();
+  api.emit = (event, session) => listener(event, session);
+  api.resolveRead = (id, name) => pending.get(id)({data: {payload: brain(name), revision: 2}});
+  window.supabase = {createClient(url, key, opts) {
+    api.creates++; api.url = url; api.opts = opts;
+    return {
+      auth: {
+        onAuthStateChange(fn) { listener = fn; return {data: {subscription: {unsubscribe() {}}}}; },
+        async getSession() { return {data: {session: options.session || null}}; },
+        async signUp(args) { api.signup = args; return {data: {}, error: api.authError ? {message: api.authError} : null}; },
+        async signInWithPassword(args) { api.signin = args; return {data: {}, error: api.authError ? {message: api.authError} : null}; },
+        async resetPasswordForEmail(email, options) { api.reset = {email, options}; return {}; },
+        async signInWithOAuth(args) { api.oauth = args; return {}; },
+        async updateUser(args) { api.password = args.password; return {}; },
+        async signOut() { listener('SIGNED_OUT', null); return {}; }
+      },
+      from() { return {select() { return {eq(field, id) { return {maybeSingle() {
+        api.reads.push({field, id});
+        if (options.deferReads) return new Promise(resolve => pending.set(id, resolve));
+        return Promise.resolve({data: options.existing ? {payload: brain(options.existing), revision: 2} : null});
+      }}; } }; }}; },
+      async rpc(name, args) { api.writes.push(args); return {data: args.p_expected_revision + 1}; }
+    };
+  }};
+}
+
+if (require.main === module) test('account DOM flows in Chrome', {timeout: 45000}, async t => {
+  const chrome = process.env.CHROME_PATH || 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe';
+  assert.ok(fs.existsSync(chrome), 'Set CHROME_PATH to the installed Chrome executable.');
+  const original = fs.readFileSync('dist/index.html', 'utf8');
+  const fixture = original.replace(/<link[^>]*>/g, '').replace(/<script[\s\S]*?<\/script>/g, '')
+    .replace('</body>', '<script src="/app.js"></script><script>/* TEST_OPTIONS */\n(' + mockClient.toString() + ')();</script><script src="/cloud-sync.js"></script><script src="/cloud-account.js"></script></body>');
+  const server = http.createServer((req, res) => {
+    res.setHeader('Content-Type', req.url?.endsWith('.js') ? 'text/javascript' : 'text/html');
+    const request = new URL(req.url, 'http://localhost');
+    if (request.searchParams.has('fixture')) {
+      const options = JSON.stringify(JSON.parse(request.searchParams.get('fixture'))).replace(/</g, '\\u003c');
+      return res.end(fixture.replace('/* TEST_OPTIONS */', 'window.testOptions=' + options + ';'));
+    }
+    if (['/app.js', '/cloud-sync.js', '/cloud-account.js'].includes(req.url)) return res.end(fs.readFileSync('dist' + req.url));
+    res.end('<!doctype html><html><body><script>(' + browserTests.toString() + ')();</script></body></html>');
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'gtm-auth-chrome-'));
+  let child;
+  t.after(() => { child?.kill(); server.close(); });
+  const {stdout, code, stderr} = await new Promise((resolve, reject) => {
+    child = spawn(chrome, ['--headless', '--disable-gpu', '--no-first-run', '--disable-background-networking', '--user-data-dir=' + profile, '--virtual-time-budget=10000', '--dump-dom', `http://127.0.0.1:${server.address().port}/`], {windowsHide: true});
+    let stdout = '', stderr = '';
+    child.stdout.on('data', s => stdout += s); child.stderr.on('data', s => stderr += s);
+    child.on('error', reject); child.on('exit', code => resolve({stdout, stderr, code}));
+  });
+  assert.equal(code, 0, stderr);
+  const match = stdout.match(/<pre id="result">([^<]+)<\/pre>/);
+  assert.ok(match, 'Browser did not finish DOM checks: ' + stdout + stderr);
+  const results = JSON.parse(Buffer.from(match[1], 'base64').toString('utf8'));
+  for (const result of results) await t.test(result.name, () => assert.ok(result.pass, result.error));
+});
+module.exports = {browserTests, mockClient};
