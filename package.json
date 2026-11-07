@@ -1,0 +1,10 @@
+﻿{
+    "name":  "iconic-gtm-context",
+    "private":  true,
+    "scripts":  {
+                    "test":  "node --test cloud-sync.test.cjs"
+                },
+    "devDependencies":  {
+                            "jsdom":  "^31.0.0"
+                        }
+}
