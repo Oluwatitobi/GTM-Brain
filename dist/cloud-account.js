@@ -1,8 +1,8 @@
 'use strict';
 (function () {
-  const CONFIG = 'context-supabase-config-v1', CACHE = 'context-supabase-user-v1:';
+  const CONFIG = 'context-supabase-config-v1', CACHE = 'context-supabase-user-v2:';
   let client, dataClient, config, engine, user = null, mode = 'loading', screen = 'signin';
-  let message = '', epoch = 0, busy = false, recovery = false, sessionKnown = false;
+  let message = '', epoch = 0, busy = false, recovery = false, sessionKnown = false, activeSession = null;
   const gate = document.getElementById('accountGate');
   const account = document.createElement('dialog');
   account.id = 'cloudDialog'; document.body.append(account);
@@ -12,7 +12,7 @@
   button.onclick = showAccount;
   account.addEventListener('cancel', e => { if (mode === 'migration' || busy) e.preventDefault(); });
   const errorText = e => e?.message || 'Something went wrong. Please try again.';
-  function emptyBrain() { const c = company('My company'); return {version: 1, selected: c.id, companies: [c]}; }
+  function emptyBrain() { const c = company('My company'); return {version: 1, accountOwnerId: user?.id || null, selected: c.id, companies: [c]}; }
   const identity = document.createElement('span');
   identity.id = 'accountIdentity'; identity.className = 'small muted';
   document.querySelector('main header').prepend(identity);
@@ -27,6 +27,7 @@
   }
   function apply(data) {
     if (!valid(data)) throw Error('This workspace is not a compatible GTM brain.');
+    if (user && data.accountOwnerId !== user.id) throw Error('This workspace needs an ownership review. Its contents are hidden and have not been changed.');
     db = JSON.parse(JSON.stringify(data));
     if (!db.companies.some(c => c.id === db.selected)) db.selected = db.companies[0].id;
     view = 'overview'; filter = ''; statusFilter = 'All statuses'; editDraft = null; render();
@@ -75,6 +76,7 @@
     if (event === 'PASSWORD_RECOVERY') recovery = true;
     const next = session?.user || null;
     if (sessionKnown && next?.id === user?.id && event !== 'PASSWORD_RECOVERY') {
+      activeSession = session;
       if (next && event === 'TOKEN_REFRESHED') {
         dataClient = sessionDataClient(session);
         if (engine) engine.client = dataClient;
@@ -83,8 +85,8 @@
     }
     sessionKnown = true;
     const ticket = ++epoch;
-    engine?.stop(); engine = null; dataClient = null; user = next; busy = false; message = '';
-    identity.textContent = user ? 'Signed in as ' + (user.email || user.id) : '';
+    engine?.stop(); engine = null; dataClient = null; activeSession = session; user = next; busy = false; message = '';
+    identity.textContent = '';
     button.textContent = user ? 'My account' : 'Account';
     mode = user ? 'loading' : 'signedout';
     if (!user) recovery = false;
@@ -97,15 +99,23 @@
   }
   async function loadWorkspace(ticket) {
     if (ticket !== epoch || !user) return;
-    if (recovery) { mode = 'recovery'; showGate(); return; }
-    const source = new BrainSync(dataClient, user.id, (event, detail) => syncEvent(source, event, detail));
-    engine = source;
     try {
+      // getSession reads browser storage. Verify the token with the auth server
+      // before trusting the cached user identity or reading any workspace.
+      const session = activeSession, expectedUser = user.id;
+      const {data: verified, error: verificationError} = await client.auth.getUser(session.access_token);
+      if (ticket !== epoch) return;
+      if (verificationError || !verified?.user || verified.user.id !== expectedUser) throw Error('Your account could not be verified. Sign out and sign in again.');
+      user = verified.user;
+      identity.textContent = 'Signed in as ' + (user.email || user.id);
+      if (recovery) { mode = 'recovery'; showGate(); return; }
+      const source = new BrainSync(dataClient, user.id, (event, detail) => syncEvent(source, event, detail));
+      engine = source;
       const row = await source.read();
       if (ticket !== epoch) return;
       let cached;
       try { cached = JSON.parse(localStorage.getItem(cacheKey())); } catch {}
-      const cacheBelongsToUser = cached && (!cached.userId || cached.userId === user.id) && (!cached.projectUrl || cached.projectUrl === config.url);
+      const cacheBelongsToUser = cached && cached.userId === user.id && cached.projectUrl === config.url && cached.data?.accountOwnerId === user.id;
       if (cacheBelongsToUser && cached.dirty && valid(cached.data)) {
         apply(cached.data);
         if (cached.revision !== source.revision) {
@@ -124,6 +134,8 @@
       if (mode === 'migration' || mode === 'conflict') showAccount();
     } catch (error) {
       if (ticket !== epoch) return;
+      engine?.stop(); engine = null;
+      apply(emptyBrain());
       mode = 'load-error'; message = 'Could not load your workspace: ' + errorText(error);
       lock(true); showGate();
     }
@@ -270,6 +282,9 @@
     }
   }
   window.addEventListener('online', () => { if (mode === 'ready') engine?.flush(); });
+  // A restored back/forward-cache page must never reveal the previous account.
+  window.addEventListener('pagehide', () => { ++epoch; engine?.stop(); engine = null; lock(true); apply(emptyBrain()); });
+  window.addEventListener('pageshow', event => { if (event.persisted) location.reload(); });
   window.addEventListener('beforeunload', e => { if (user && (engine?.pending || engine?.inflight)) { e.preventDefault(); e.returnValue = ''; } });
   start();
 })();

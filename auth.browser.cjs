@@ -133,7 +133,7 @@ function browserTests(createFixture, origin = location.origin) {
       check(!d.getElementById('modalContent').textContent, 'Previous account editor remained');
       check(!d.getElementById('modalForm').onsubmit, 'Previous account save callback remained');
       check(!d.getElementById('toast').textContent.includes('compatible'), 'Stale import was processed');
-      check(d.querySelector('main').textContent.includes('A private workspace'), 'Current account failed to load');
+      check(!d.querySelector('main').textContent.includes('Imported private A'), 'Stale import leaked');
     });
     await run('sign out and sign in with another email loads only that account’s workspace', async () => {
       const {w, d, api} = await fixture({legacy: true, session: {user: {id: 'a', email: 'a@example.com'}}, existingByUser: {a: 'A private company', b: 'B private company'}});
@@ -159,6 +159,49 @@ function browserTests(createFixture, origin = location.origin) {
       click(d, 'retrySync'); await settle();
       check(api.writes.at(-1).authorization === 'Bearer refreshed-b', 'Refreshed token was not applied');
     });
+    await run('unverified sessions never read workspace records', async () => {
+      for (const options of [{verificationError: true}, {verifiedId: 'other-user'}]) {
+        const {d, api} = await fixture({...options, session: {user: {id: 'a'}}, existing: 'Private content'});
+        check(d.body.classList.contains('auth-locked'), 'Unverified session unlocked');
+        check(api.reads.length === 0, 'Unverified identity read data');
+        check(!d.querySelector('main').textContent.includes('Private content'), 'Unverified identity rendered content');
+      }
+    });
+    await run('legacy and wrong-owner cloud payloads are hidden without being changed', async () => {
+      for (const payloadOwner of [null, 'b']) {
+        const {d, api} = await fixture({session: {user: {id: 'a'}}, existing: 'Unreviewed private content', payloadOwner});
+        check(d.body.classList.contains('auth-locked'), 'Unreviewed content unlocked');
+        check(d.getElementById('accountGate').textContent.includes('ownership review'), 'Missing review explanation');
+        check(!d.querySelector('main').textContent.includes('Unreviewed private content'), 'Unreviewed payload rendered');
+        check(api.writes.length === 0, 'Unreviewed record overwritten');
+        check(!d.getElementById('startEmpty'), 'Offered to overwrite an unreviewed record');
+      }
+    });
+    await run('unowned and wrong-owner dirty caches cannot override verified cloud data', async () => {
+      for (const cacheOwner of [null, 'b']) {
+        const {d, api} = await fixture({session: {user: {id: 'a'}}, dirtyUser: 'a', cacheOwner, existing: 'Verified A company'});
+        check(d.querySelector('main').textContent.includes('Verified A company'), 'Verified cloud data lost');
+        check(!d.querySelector('main').textContent.includes('Unsynced A'), 'Untrusted cache rendered');
+        check(api.writes.length === 0, 'Untrusted cache uploaded');
+      }
+    });
+    await run('leaving a page clears its private content before browser history can restore it', async () => {
+      const {w, d} = await fixture({session: {user: {id: 'a'}}, existing: 'Private A company'});
+      w.dispatchEvent(new w.Event('pagehide'));
+      check(d.body.classList.contains('auth-locked'), 'History page remained unlocked');
+      check(!d.querySelector('main').textContent.includes('Private A company'), 'Private content retained for history');
+    });
+    await run('foreign and unmarked backups cannot replace the current account workspace', async () => {
+      for (const owner of [null, 'b']) {
+        const {w, d, api} = await fixture({session: {user: {id: 'a'}}, existing: 'Verified A company'});
+        const input = d.getElementById('restoreFile');
+        Object.defineProperty(input, 'files', {value: [{size: 10, text: async () => JSON.stringify({...api.brain('Foreign backup'), accountOwnerId: owner})}]});
+        await input.onchange({target: input});
+        check(!d.getElementById('modal').open, 'Foreign backup confirmation opened');
+        check(!d.querySelector('main').textContent.includes('Foreign backup'), 'Foreign backup displayed');
+        check(api.writes.length === 0, 'Foreign backup uploaded');
+      }
+    });
     frame?.remove();
     if (createFixture) return results;
     document.body.innerHTML = '<pre id="result"></pre>';
@@ -172,7 +215,7 @@ function mockClient() {
   localStorage.clear();
   if (options.legacy) localStorage.setItem(KEY, JSON.stringify(brain('Legacy private company')));
   if (options.savedConfig) localStorage.setItem('context-supabase-config-v1', JSON.stringify(options.savedConfig));
-  if (options.dirtyUser) localStorage.setItem('context-supabase-user-v1:https://test.supabase.co:' + options.dirtyUser, JSON.stringify({data: brain('Unsynced A'), revision: 1, dirty: true}));
+  if (options.dirtyUser) localStorage.setItem('context-supabase-user-v2:https://test.supabase.co:' + options.dirtyUser, JSON.stringify({data: {...brain('Unsynced A'), accountOwnerId: 'cacheOwner' in options ? options.cacheOwner : options.dirtyUser}, userId: 'cacheOwner' in options ? options.cacheOwner : options.dirtyUser, projectUrl: 'https://test.supabase.co', revision: 1, dirty: true}));
   window.GTM_AUTH_CONFIG = options.config;
   if (options.callbackError) history.replaceState(null, '', '/?error_description=expired#access_token=expired');
   window.confirm = () => true;
@@ -182,7 +225,7 @@ function mockClient() {
   const pending = new Map();
   const withToken = session => session ? {...session, access_token: session.access_token || 'token-' + session.user.id} : null;
   api.emit = (event, session) => listener(event, withToken(session));
-  api.resolveRead = (id, name) => pending.get(id)({data: {user_id: id, payload: brain(name), revision: 2}});
+  api.resolveRead = (id, name) => pending.get(id)({data: {user_id: id, payload: {...brain(name), accountOwnerId: id}, revision: 2}});
   window.supabase = {createClient(url, key, opts) {
     api.creates++; api.url = url; api.opts = opts;
     const authorization = opts?.global?.headers?.Authorization;
@@ -190,6 +233,7 @@ function mockClient() {
       auth: {
         onAuthStateChange(fn) { listener = fn; return {data: {subscription: {unsubscribe() {}}}}; },
         async getSession() { return {data: {session: withToken(options.session)}}; },
+        async getUser(token) { api.verifiedToken = token; if (options.verificationError) return {data: {}, error: {message: 'Invalid token'}}; const id = options.verifiedId || token.replace(/^token-/, ''); return {data: {user: {id, email: id + '@example.com'}}}; },
         async signUp(args) { api.signup = args; return {data: {}, error: api.authError ? {message: api.authError} : null}; },
         async signInWithPassword(args) { api.signin = args; if (api.authError) return {data: {}, error: {message: api.authError}}; const session = withToken(api.signinSession); if (session) listener('SIGNED_IN', session); return {data: {session}}; },
         async resetPasswordForEmail(email, options) { api.reset = {email, options}; return {}; },
@@ -201,7 +245,7 @@ function mockClient() {
         api.reads.push({field, id, authorization});
         if (options.deferReads) return new Promise(resolve => pending.set(id, resolve));
         const name = options.existingByUser?.[id] || options.existing;
-        return Promise.resolve({data: name ? {user_id: id, payload: brain(name), revision: 2} : null});
+        return Promise.resolve({data: name ? {user_id: id, payload: {...brain(name), accountOwnerId: 'payloadOwner' in options ? options.payloadOwner : id}, revision: 2} : null});
       }}; } }; }}; },
       async rpc(name, args) { api.writes.push({...args, authorization}); return {data: args.p_expected_revision + 1}; }
     };

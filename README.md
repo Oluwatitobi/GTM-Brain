@@ -9,3 +9,7 @@ Workspace content stays hidden while signed out. Supabase stores the signed-in u
 Verification: `npm ci`, `npm test`, and `node verify.cjs`. Optional installed-Chrome checks: `npm run test:browser`. See `docs/LOGIN-PROGRESS.md` for current results and blockers. Live Supabase verification awaits project access; visual browser QA is not completed.
 
 Reuse the existing project_id in .openai/hosting.json for Sites deployment.
+
+## 2026-11-09 privacy containment
+
+The app now hides historical cloud workspaces lacking matching accountOwnerId until ownership is reviewed. This may hide legitimate older work; records are preserved. New verified-account workspaces continue to work. Session identity is verified with Supabase before workspace reads. Caches use the new v2 namespace so earlier device caches remain untouched. See docs/PRIVACY-REVIEW.md for review/recovery and the unapplied database migration. Server RLS and real two-account behavior still require verification through the owner's Supabase connection.
