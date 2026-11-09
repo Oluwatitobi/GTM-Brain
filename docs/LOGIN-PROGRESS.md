@@ -1,3 +1,9 @@
+
+## Account-isolation correction — 2026-11-09
+
+User reported seeing their workspace after switching accounts. Removed the shared-browser import path, stopped account-mode startup from reading or overwriting unowned browser data, pinned each data client to its user session token, added returned-row ownership validation and cache owner tags, and made the active GTM Brain email visible. Token refresh updates only the current account client. Asset query versions force loading the corrected scripts. Existing cloud records and legacy backups are preserved; already-copied records are not automatically erased.
+
+All 22 automated tests pass, including actual sign-out/sign-in UI flows, wrong-owner responses, blank new accounts, pinned write tokens, refresh and untouched legacy storage. The precise cause of the reported incident and live two-user RLS remain unconfirmed without reproducing the user’s account flow. Hosting is public at the user’s request; workspace access requires Supabase sign-in.
 # Login continuation — 2026-11-07
 
 ## 2026-11-09 continuation

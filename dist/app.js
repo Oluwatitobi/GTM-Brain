@@ -2,12 +2,13 @@
 const KEY='context-gtm-brain-v1', $=s=>document.querySelector(s), esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])),uid=()=>crypto.randomUUID();
 const fields={offer:'Offer & products',icp:'Ideal customer profile',positioning:'Positioning & differentiation',proof:'Case studies & proof',voice:'Brand voice',competitors:'Competitors & alternatives'};
 function company(name){return {id:uid(),name,website:'',offer:'',icp:'',positioning:'',proof:'',voice:'Clear, direct, helpful. Avoid hype and unsupported claims.',competitors:'',knowledge:[],prospects:[],drafts:[],activity:[]}}
-let db;try{db=JSON.parse(localStorage.getItem(KEY)||'null')}catch{}if(!valid(db)){const c=company('My company');db={version:1,selected:c.id,companies:[c]}}
+const ACCOUNT_MODE=typeof window!=='undefined'&&!!window.GTM_AUTH_CONFIG;
+let db;if(!ACCOUNT_MODE){try{db=JSON.parse(localStorage.getItem(KEY)||'null')}catch{}}if(!valid(db)){const c=company('My company');db={version:1,selected:c.id,companies:[c]}}
 let view='overview',filter='',statusFilter='All statuses',editDraft=null;
 function valid(d){return d&&d.version===1&&Array.isArray(d.companies)&&d.companies.length>0&&d.companies.every(c=>c&&typeof c.id==='string'&&typeof c.name==='string'&&['website',...Object.keys(fields)].every(k=>typeof c[k]==='string')&&['knowledge','prospects','drafts','activity'].every(k=>Array.isArray(c[k]))&&c.knowledge.every(n=>n&&typeof n.title==='string'&&typeof n.text==='string')&&c.prospects.every(p=>p&&typeof p.id==='string'&&typeof p.name==='string'&&typeof p.notes==='string')&&c.drafts.every(x=>x&&typeof x.id==='string'&&typeof x.body==='string')&&c.activity.every(x=>x&&typeof x.text==='string'))}
 const current=()=>db.companies.find(c=>c.id===db.selected)||db.companies[0];
 function toast(t){$('#toast').textContent=t;$('#toast').style.display='block';setTimeout(()=>$('#toast').style.display='none',3200)}
-function persist(){try{localStorage.setItem(KEY,JSON.stringify(db));$('#saveState').textContent='● Saved locally';return true}catch{$('#saveState').textContent='Changes not saved';toast('Storage unavailable or full. Export a backup before closing.');return false}}
+function persist(){if(ACCOUNT_MODE)return false;try{localStorage.setItem(KEY,JSON.stringify(db));$('#saveState').textContent='● Saved locally';return true}catch{$('#saveState').textContent='Changes not saved';toast('Storage unavailable or full. Export a backup before closing.');return false}}
 function log(t){current().activity.unshift({text:t,date:new Date().toISOString()});persist()}
 function date(s){return s?new Date(s).toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric'}):'Unknown date'}
 function head(tag,title,desc,action=''){return `<div class="page-top"><div><div class="eyebrow">${tag}</div><h1>${title}</h1><p>${desc}</p></div>${action}</div>`}

@@ -1,7 +1,7 @@
 'use strict';
 (function () {
   const CONFIG = 'context-supabase-config-v1', CACHE = 'context-supabase-user-v1:';
-  let client, config, engine, user = null, mode = 'loading', screen = 'signin';
+  let client, dataClient, config, engine, user = null, mode = 'loading', screen = 'signin';
   let message = '', epoch = 0, busy = false, recovery = false, sessionKnown = false;
   const gate = document.getElementById('accountGate');
   const account = document.createElement('dialog');
@@ -13,8 +13,17 @@
   account.addEventListener('cancel', e => { if (mode === 'migration' || busy) e.preventDefault(); });
   const errorText = e => e?.message || 'Something went wrong. Please try again.';
   function emptyBrain() { const c = company('My company'); return {version: 1, selected: c.id, companies: [c]}; }
-  function legacyBrain() {
-    try { const data = JSON.parse(localStorage.getItem(KEY)); return valid(data) ? data : null; } catch { return null; }
+  const identity = document.createElement('span');
+  identity.id = 'accountIdentity'; identity.className = 'small muted';
+  document.querySelector('main header').prepend(identity);
+  function sessionDataClient(session) {
+    if (!session?.access_token) throw Error('Your session could not be verified. Sign out and sign in again.');
+    // Pin every data request to this session. A delayed request must never adopt
+    // the shared auth client's newer account token while switching accounts.
+    return window.supabase.createClient(config.url, config.key, {
+      auth: {persistSession: false, autoRefreshToken: false, detectSessionInUrl: false},
+      global: {headers: {Authorization: 'Bearer ' + session.access_token}}
+    });
   }
   function apply(data) {
     if (!valid(data)) throw Error('This workspace is not a compatible GTM brain.');
@@ -41,7 +50,7 @@
   }
   function cacheKey() { return CACHE + config.url + ':' + user.id; }
   function writeCache(data, dirty) {
-    try { localStorage.setItem(cacheKey(), JSON.stringify({data, revision: engine.revision, dirty})); }
+    try { localStorage.setItem(cacheKey(), JSON.stringify({data, revision: engine.revision, dirty, userId: user.id, projectUrl: config.url})); }
     catch { toast('Local cache is full. Keep this tab open until cloud sync succeeds.'); }
   }
   function syncEvent(source, event, detail) {
@@ -65,26 +74,39 @@
   function acceptSession(session, event = '') {
     if (event === 'PASSWORD_RECOVERY') recovery = true;
     const next = session?.user || null;
-    if (sessionKnown && next?.id === user?.id && event !== 'PASSWORD_RECOVERY') return;
+    if (sessionKnown && next?.id === user?.id && event !== 'PASSWORD_RECOVERY') {
+      if (next && event === 'TOKEN_REFRESHED') {
+        dataClient = sessionDataClient(session);
+        if (engine) engine.client = dataClient;
+      }
+      return;
+    }
     sessionKnown = true;
     const ticket = ++epoch;
-    engine?.stop(); engine = null; user = next; busy = false; message = '';
+    engine?.stop(); engine = null; dataClient = null; user = next; busy = false; message = '';
+    identity.textContent = user ? 'Signed in as ' + (user.email || user.id) : '';
+    button.textContent = user ? 'My account' : 'Account';
     mode = user ? 'loading' : 'signedout';
     if (!user) recovery = false;
     lock(true); apply(emptyBrain()); showGate();
-    if (user) setTimeout(() => loadWorkspace(ticket), 0);
+    if (user) {
+      try { dataClient = sessionDataClient(session); }
+      catch (error) { mode = 'load-error'; message = errorText(error); showGate(); return; }
+      setTimeout(() => loadWorkspace(ticket), 0);
+    }
   }
   async function loadWorkspace(ticket) {
     if (ticket !== epoch || !user) return;
     if (recovery) { mode = 'recovery'; showGate(); return; }
-    const source = new BrainSync(client, user.id, (event, detail) => syncEvent(source, event, detail));
+    const source = new BrainSync(dataClient, user.id, (event, detail) => syncEvent(source, event, detail));
     engine = source;
     try {
       const row = await source.read();
       if (ticket !== epoch) return;
       let cached;
       try { cached = JSON.parse(localStorage.getItem(cacheKey())); } catch {}
-      if (cached?.dirty && valid(cached.data)) {
+      const cacheBelongsToUser = cached && (!cached.userId || cached.userId === user.id) && (!cached.projectUrl || cached.projectUrl === config.url);
+      if (cacheBelongsToUser && cached.dirty && valid(cached.data)) {
         apply(cached.data);
         if (cached.revision !== source.revision) {
           source.blocked = true; mode = 'conflict';
@@ -93,9 +115,9 @@
         } else { mode = 'ready'; source.enqueue(db); }
       } else if (row) { apply(row.payload); mode = 'ready'; writeCache(db, false); status('All changes saved'); }
       else {
-        // Shared browser data is available only through an explicit import.
+        // Never offer the unowned legacy browser workspace to another account.
         apply(emptyBrain()); mode = 'migration';
-        message = 'Start a new workspace, or explicitly import an older workspace saved in this browser.';
+        message = 'This account has no workspace yet. Start a new private workspace.';
         status('Choose how to start — open Account');
       }
       lock(false);
@@ -185,20 +207,17 @@
   }
   function showAccount() {
     if (!user || !gate.hidden) return;
-    account.innerHTML = `<div class="card-head"><h2>Your account</h2><button id="closeCloud" aria-label="Close account menu">✕</button></div><p class="small">Signed in as ${esc(user.email || user.id)}</p>${notice()}<div class="actions">${mode === 'migration' ? '<button class="primary" id="startEmpty">Start a new workspace</button>' + (legacyBrain() ? '<button id="uploadLocal">Import saved browser workspace</button>' : '') : ''}${mode === 'conflict' ? '<button id="cloudBackup">Export current work</button><button id="loadCloud">Load cloud version</button>' : ''}${mode === 'ready' ? '<button id="retrySync">Sync now</button><button id="loadCloud">Reload cloud version</button>' : ''}<button id="cloudSignout">Sign out</button></div><p class="source">Your workspace is private to this account. Export a backup before replacing any work.</p>`;
+    account.innerHTML = `<div class="card-head"><h2>Your account</h2><button id="closeCloud" aria-label="Close account menu">✕</button></div><p class="small">Signed in as ${esc(user.email || user.id)}</p>${notice()}<div class="actions">${mode === 'migration' ? '<button class="primary" id="startEmpty">Start a new workspace</button>' : ''}${mode === 'conflict' ? '<button id="cloudBackup">Export current work</button><button id="loadCloud">Load cloud version</button>' : ''}${mode === 'ready' ? '<button id="retrySync">Sync now</button><button id="loadCloud">Reload cloud version</button>' : ''}<button id="cloudSignout">Sign out</button></div><p class="source">Your workspace is private to this account. Your GTM Brain sign-in is separate from your ChatGPT sign-in. Export a backup before replacing any work.</p>`;
     $('#closeCloud').onclick = () => { if (mode !== 'migration' && !busy) account.close(); };
     if (!account.open) account.showModal();
     $('#cloudSignout').onclick = signout;
-    const initialize = useLocal => request(async ticket => {
-      const data = useLocal ? legacyBrain() : emptyBrain();
-      if (!data) throw Error('No compatible browser workspace was found.');
-      if (useLocal && !confirm('Import the older workspace saved in this browser into this account? Only continue if it is yours.')) return;
+    const initialize = () => request(async ticket => {
+      const data = emptyBrain();
       apply(data); mode = 'ready'; message = ''; writeCache(db, true);
       await engine.enqueue(db);
       if (ticket === epoch && account.open) showAccount();
     });
-    if ($('#startEmpty')) $('#startEmpty').onclick = () => initialize(false);
-    if ($('#uploadLocal')) $('#uploadLocal').onclick = () => initialize(true);
+    if ($('#startEmpty')) $('#startEmpty').onclick = initialize;
     if ($('#cloudBackup')) $('#cloudBackup').onclick = () => download('gtm-brain-unsynced-backup.json', JSON.stringify(db, null, 2), 'application/json');
     if ($('#retrySync')) $('#retrySync').onclick = () => request(() => engine.enqueue(db));
     if ($('#loadCloud')) $('#loadCloud').onclick = () => request(async ticket => {
@@ -238,7 +257,7 @@
       const callbackError = hash.get('error_description') || callback.searchParams.get('error_description');
       client = window.supabase.createClient(config.url, config.key, {auth: {persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, flowType: 'pkce'}});
       client.auth.onAuthStateChange((event, session) => {
-        if (['INITIAL_SESSION', 'SIGNED_IN', 'SIGNED_OUT', 'PASSWORD_RECOVERY'].includes(event)) acceptSession(session, event);
+        if (['INITIAL_SESSION', 'SIGNED_IN', 'SIGNED_OUT', 'PASSWORD_RECOVERY', 'TOKEN_REFRESHED'].includes(event)) acceptSession(session, event);
       });
       const initialEpoch = epoch;
       const {data, error} = await client.auth.getSession();

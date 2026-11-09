@@ -68,13 +68,14 @@ function browserTests(createFixture, origin = location.origin) {
       click(d, 'switchAuth'); click(d, 'googleSignIn'); await settle();
       check(api.oauth.provider === 'google' && api.oauth.options.redirectTo === origin + '/', 'OAuth redirect incorrect');
     });
-    await run('new accounts start empty and import requires an explicit choice', async () => {
+    await run('new accounts cannot import another account’s unowned browser workspace', async () => {
       const {d, api, w} = await fixture({legacy: true, session: {user: {id: 'new-user', email: 'new@example.com'}}});
       check(!d.querySelector('main').textContent.includes('Legacy private company'), 'Automatic legacy import');
       check(api.writes.length === 0, 'New account wrote legacy data');
-      click(d, 'uploadLocal'); await settle();
-      check(api.writes[0].p_payload.companies[0].name === 'Legacy private company', 'Explicit import failed');
-      check(w.localStorage.getItem('context-gtm-brain-v1'), 'Import deleted legacy backup');
+      check(!d.getElementById('uploadLocal'), 'Unowned browser import was offered');
+      click(d, 'startEmpty'); await settle();
+      check(api.writes[0].p_payload.companies[0].name === 'My company', 'New account received legacy data');
+      check(w.localStorage.getItem('context-gtm-brain-v1').includes('Legacy private company'), 'Legacy recovery data was deleted');
     });
     await run('Start new workspace never imports legacy data', async () => {
       const {d, api} = await fixture({legacy: true, session: {user: {id: 'new-user'}}});
@@ -134,6 +135,30 @@ function browserTests(createFixture, origin = location.origin) {
       check(!d.getElementById('toast').textContent.includes('compatible'), 'Stale import was processed');
       check(d.querySelector('main').textContent.includes('A private workspace'), 'Current account failed to load');
     });
+    await run('sign out and sign in with another email loads only that account’s workspace', async () => {
+      const {w, d, api} = await fixture({legacy: true, session: {user: {id: 'a', email: 'a@example.com'}}, existingByUser: {a: 'A private company', b: 'B private company'}});
+      check(d.querySelector('main').textContent.includes('A private company'), 'Account A did not load');
+      click(d, 'cloudAccount'); click(d, 'cloudSignout'); await settle();
+      check(!d.querySelector('main').textContent.includes('A private company'), 'Signout left account A in the page');
+      api.signinSession = {user: {id: 'b', email: 'b@example.com'}};
+      d.getElementById('cloudEmail').value = 'b@example.com'; d.getElementById('cloudPassword').value = 'password-b';
+      submit(w, d, 'cloudAuthForm'); await settle();
+      check(d.querySelector('main').textContent.includes('B private company'), 'Account B did not load');
+      check(!d.querySelector('main').textContent.includes('A private company'), 'Account A leaked into account B');
+      check(d.getElementById('accountIdentity').textContent.includes('b@example.com'), 'Active account email is not visible');
+      check(api.reads.at(-1).authorization === 'Bearer token-b', 'Account B data request used another account token');
+    });
+    await run('new account writes and token refresh remain bound to their account', async () => {
+      const {d, api} = await fixture({session: {user: {id: 'a'}}});
+      click(d, 'startEmpty'); await settle();
+      check(api.writes.at(-1).authorization === 'Bearer token-a', 'Account A write did not pin its token');
+      api.emit('SIGNED_IN', {user: {id: 'b'}}); await settle();
+      click(d, 'startEmpty'); await settle();
+      check(api.writes.at(-1).authorization === 'Bearer token-b', 'Account B write used account A token');
+      api.emit('TOKEN_REFRESHED', {user: {id: 'b'}, access_token: 'refreshed-b'}); await settle();
+      click(d, 'retrySync'); await settle();
+      check(api.writes.at(-1).authorization === 'Bearer refreshed-b', 'Refreshed token was not applied');
+    });
     frame?.remove();
     if (createFixture) return results;
     document.body.innerHTML = '<pre id="result"></pre>';
@@ -155,27 +180,30 @@ function mockClient() {
   api.brain = brain;
   let listener;
   const pending = new Map();
-  api.emit = (event, session) => listener(event, session);
-  api.resolveRead = (id, name) => pending.get(id)({data: {payload: brain(name), revision: 2}});
+  const withToken = session => session ? {...session, access_token: session.access_token || 'token-' + session.user.id} : null;
+  api.emit = (event, session) => listener(event, withToken(session));
+  api.resolveRead = (id, name) => pending.get(id)({data: {user_id: id, payload: brain(name), revision: 2}});
   window.supabase = {createClient(url, key, opts) {
     api.creates++; api.url = url; api.opts = opts;
+    const authorization = opts?.global?.headers?.Authorization;
     return {
       auth: {
         onAuthStateChange(fn) { listener = fn; return {data: {subscription: {unsubscribe() {}}}}; },
-        async getSession() { return {data: {session: options.session || null}}; },
+        async getSession() { return {data: {session: withToken(options.session)}}; },
         async signUp(args) { api.signup = args; return {data: {}, error: api.authError ? {message: api.authError} : null}; },
-        async signInWithPassword(args) { api.signin = args; return {data: {}, error: api.authError ? {message: api.authError} : null}; },
+        async signInWithPassword(args) { api.signin = args; if (api.authError) return {data: {}, error: {message: api.authError}}; const session = withToken(api.signinSession); if (session) listener('SIGNED_IN', session); return {data: {session}}; },
         async resetPasswordForEmail(email, options) { api.reset = {email, options}; return {}; },
         async signInWithOAuth(args) { api.oauth = args; return {}; },
         async updateUser(args) { api.password = args.password; return {}; },
         async signOut() { listener('SIGNED_OUT', null); return {}; }
       },
       from() { return {select() { return {eq(field, id) { return {maybeSingle() {
-        api.reads.push({field, id});
+        api.reads.push({field, id, authorization});
         if (options.deferReads) return new Promise(resolve => pending.set(id, resolve));
-        return Promise.resolve({data: options.existing ? {payload: brain(options.existing), revision: 2} : null});
+        const name = options.existingByUser?.[id] || options.existing;
+        return Promise.resolve({data: name ? {user_id: id, payload: brain(name), revision: 2} : null});
       }}; } }; }}; },
-      async rpc(name, args) { api.writes.push(args); return {data: args.p_expected_revision + 1}; }
+      async rpc(name, args) { api.writes.push({...args, authorization}); return {data: args.p_expected_revision + 1}; }
     };
   }};
 }

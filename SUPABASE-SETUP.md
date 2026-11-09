@@ -17,7 +17,7 @@ Central configuration takes precedence over old browser project settings. When c
 
 One `gtm_brains` row contains each user's companies, notes, prospects, drafts, and activity. RLS and the expected-revision save RPC protect access and prevent silent overwrites. Cache keys remain scoped by project URL and user ID. Signing out hides and clears rendered workspace content, retaining pending account caches for the same user's next sign-in.
 
-For an empty cloud account, choose **Start a new workspace** or explicitly **Import saved browser workspace** if the old data belongs to you. No legacy company data is loaded into a new account automatically. Import retains the original browser backup. Existing cloud accounts load their own record and unsynced cache.
+For an empty cloud account, choose **Start a new workspace**. Shared browser workspaces are not offered for import because their ownership cannot be established. The original browser backup is retained. Existing cloud accounts load their own record and user-scoped unsynced cache. Data requests use an account-specific bearer token, and returned rows must match the current user ID. The active email is visible in the workspace header. Signing out of ChatGPT does not sign out of the separate GTM Brain account.
 
 Failed saves stay in the account cache; use **Account → Sync now** to retry. Conflicts pause writes: export current work, then load the cloud version. There is no automatic merge or Realtime push. Export backups for important changes.
 
