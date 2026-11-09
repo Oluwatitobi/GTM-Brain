@@ -23,3 +23,32 @@ Use two separately authenticated disposable test accounts to confirm A cannot re
 ## Evidence and limits
 
 Live HTML served the previous isolation-2 assets. Anonymous SELECT returned HTTP 401. Local DOM tests and a real pinned-SDK transport test verify frontend behavior and per-account headers. Browser QA and authenticated two-user/RLS tests remain unverified: browser access is unavailable and the Supabase plugin is not connected.
+
+## Live review — 2026-11-09
+
+The existing project was inspected through its owner SQL dashboard. Before hardening:
+
+- `gtm_brains` had the expected four columns, primary/foreign keys and JSON/revision checks. RLS was enabled but not forced. No non-internal triggers existed.
+- Exactly three permissive policies limited SELECT, INSERT and UPDATE to `auth.uid() = user_id`. No broader row policy was found.
+- `authenticated` nevertheless had ALL table privileges, including TRUNCATE, DELETE, REFERENCES and TRIGGER. RLS does not protect TRUNCATE. This was a real excessive grant, not proof of the reported mixing.
+- The only save RPC overload was `save_gtm_brain(jsonb,bigint)`, SECURITY INVOKER, empty search path, auth.uid-based target and compare-and-swap revision handling. It did not validate payload ownership.
+- The restrictive account boundary was absent; no `supabase_migrations.schema_migrations` relation existed, so there was no migration-ledger evidence of application.
+
+Preservation: an exact copy of all three records and the security configuration was created in owner-controlled `privacy_incident.gtm_brains_snapshot_20261109` and `privacy_incident.security_snapshot_20261109`. These remain in the existing database, owned by postgres, RLS-enabled, with schema/table access revoked from PUBLIC, anon, authenticated and service_role. No customer payload was downloaded or printed. Snapshot count/restriction checks passed, and a server-side bidirectional comparison showed all payloads, user IDs, revisions and timestamps unchanged.
+
+All three live payloads lacked accountOwnerId. Aggregate comparisons found no identical whole payloads (ignoring that marker) and no shared company IDs across rows. These comparisons neither establish content ownership nor rule out copied text or older mixing. No row has been relabelled, deleted or restored.
+
+Historical source at `1fd76bda8d2fa3b7379d0b5705bfd4555a67c854` offered import of the shared legacy browser workspace into a newly signed-in account. Later source removed that path and pinned session data clients. This is a plausible mixing route, not a reproduced cause. Current row user_id/email is not sufficient recovery evidence; the schema provides only the latest payload/revision/timestamp, not content provenance.
+
+Applied the prepared boundary's intended protection with the reviewed extension in `202611090002_privacy_quarantine.sql`: forced RLS; minimum authenticated SELECT/INSERT/UPDATE grants; ownership checks on both read eligibility and future writes; save RPC validates marker and revision; compare-and-swap retained. Unmarked/foreign payloads are also hidden from direct API queries. Service_role remains a trusted administrative bypass and must never be used in the client.
+
+A narrowly scoped SECURITY DEFINER RPC, `get_gtm_brain_state()`, returns only the caller's state (no payload or supplied user ID). The app uses it when RLS returns no row, keeping a quarantined workspace in ownership review rather than offering to start over. It has an empty search path and no PUBLIC/anon execution grant.
+
+Validation completed:
+
+- Live SQL transaction using two synthetic authenticated-role identities: unfiltered and targeted read isolation, cross-account update/reassignment rejection, forged/missing-owner RPC rejection, missing-marker direct-write rejection, successful own CAS save and stale-revision rejection. A third synthetic legacy identity verified quarantine. All synthetic identities/rows were rolled back. See `supabase/tests/privacy_isolation.sql`.
+- 34 local automated auth/sync tests passed, including account switches, pinned tokens, dirty caches, refresh, history clearing, foreign/unmarked backup rejection, and the new RLS-hidden quarantine path. Syntax, existing app verification and whitespace checks passed.
+
+Still required: two genuinely authenticated disposable test accounts over HTTP and live browser switching/import/refresh checks; authorization-safe historical evidence for each affected item; verified recovery and subsequent live load. SQL role simulation is not an end-to-end authentication test. Auth access logs have not been correlated with a reproduction. Do not call this incident fixed or the workspace restored.
+
+Recovery evidence needed: a pre-incident owner-held export or version history, original source documents/drafts with dates, or other independently attributable creation history. Compare within the restricted owner environment. Record the evidence and exact subset approved for restoration; do not infer ownership from a marker or row association. Keep unverified material quarantined and preserve the snapshot.

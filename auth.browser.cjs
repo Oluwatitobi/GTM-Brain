@@ -77,6 +77,13 @@ function browserTests(createFixture, origin = location.origin) {
       check(api.writes[0].p_payload.companies[0].name === 'My company', 'New account received legacy data');
       check(w.localStorage.getItem('context-gtm-brain-v1').includes('Legacy private company'), 'Legacy recovery data was deleted');
     });
+    await run('quarantined rows stay locked when RLS hides their payload', async () => {
+      const {d, api} = await fixture({quarantined: true, session: {user: {id: 'a'}}});
+      check(d.body.classList.contains('auth-locked'), 'Quarantined workspace was opened');
+      check(d.getElementById('accountGate').textContent.includes('ownership review'), 'Review status was lost');
+      check(!d.getElementById('startEmpty'), 'Quarantined row was treated as new');
+      check(api.writes.length === 0, 'Quarantined row was overwritten');
+    });
     await run('Start new workspace never imports legacy data', async () => {
       const {d, api} = await fixture({legacy: true, session: {user: {id: 'new-user'}}});
       click(d, 'startEmpty'); await settle();
@@ -247,7 +254,7 @@ function mockClient() {
         const name = options.existingByUser?.[id] || options.existing;
         return Promise.resolve({data: name ? {user_id: id, payload: {...brain(name), accountOwnerId: 'payloadOwner' in options ? options.payloadOwner : id}, revision: 2} : null});
       }}; } }; }}; },
-      async rpc(name, args) { api.writes.push({...args, authorization}); return {data: args.p_expected_revision + 1}; }
+      async rpc(name, args) { if(name==='get_gtm_brain_state')return {data:options.quarantined ? 'ownership_review' : 'empty'}; api.writes.push({...args, authorization}); return {data: args.p_expected_revision + 1}; }
     };
   }};
 }
