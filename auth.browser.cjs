@@ -199,10 +199,10 @@ function browserTests(createFixture, origin = location.origin) {
       check(!d.querySelector('main').textContent.includes('Private A company'), 'Private content retained for history');
     });
     await run('foreign and unmarked backups cannot replace the current account workspace', async () => {
-      for (const owner of [null, 'b']) {
+      for (const owner of [null, 'b', 'a']) {
         const {w, d, api} = await fixture({session: {user: {id: 'a'}}, existing: 'Verified A company'});
         const input = d.getElementById('restoreFile');
-        Object.defineProperty(input, 'files', {value: [{size: 10, text: async () => JSON.stringify({...api.brain('Foreign backup'), accountOwnerId: owner})}]});
+        Object.defineProperty(input, 'files', {value: [{size: 10, text: async () => JSON.stringify({...api.brain('Foreign backup'), accountOwnerId: owner, workspaceId:'older-generation'})}]});
         await input.onchange({target: input});
         check(!d.getElementById('modal').open, 'Foreign backup confirmation opened');
         check(!d.querySelector('main').textContent.includes('Foreign backup'), 'Foreign backup displayed');
@@ -222,7 +222,7 @@ function mockClient() {
   localStorage.clear();
   if (options.legacy) localStorage.setItem(KEY, JSON.stringify(brain('Legacy private company')));
   if (options.savedConfig) localStorage.setItem('context-supabase-config-v1', JSON.stringify(options.savedConfig));
-  if (options.dirtyUser) localStorage.setItem('context-supabase-user-v2:https://test.supabase.co:' + options.dirtyUser, JSON.stringify({data: {...brain('Unsynced A'), accountOwnerId: 'cacheOwner' in options ? options.cacheOwner : options.dirtyUser}, userId: 'cacheOwner' in options ? options.cacheOwner : options.dirtyUser, projectUrl: 'https://test.supabase.co', revision: 1, dirty: true}));
+  if (options.dirtyUser) localStorage.setItem('context-supabase-active-v3:https://test.supabase.co:' + options.dirtyUser + ':workspace-' + options.dirtyUser, JSON.stringify({data: {...brain('Unsynced A'), workspaceId: 'workspace-' + options.dirtyUser, accountOwnerId: 'cacheOwner' in options ? options.cacheOwner : options.dirtyUser}, userId: 'cacheOwner' in options ? options.cacheOwner : options.dirtyUser, projectUrl: 'https://test.supabase.co', revision: 1, dirty: true}));
   window.GTM_AUTH_CONFIG = options.config;
   if (options.callbackError) history.replaceState(null, '', '/?error_description=expired#access_token=expired');
   window.confirm = () => true;
@@ -232,7 +232,7 @@ function mockClient() {
   const pending = new Map();
   const withToken = session => session ? {...session, access_token: session.access_token || 'token-' + session.user.id} : null;
   api.emit = (event, session) => listener(event, withToken(session));
-  api.resolveRead = (id, name) => pending.get(id)({data: {user_id: id, payload: {...brain(name), accountOwnerId: id}, revision: 2}});
+  api.resolveRead = (id, name) => pending.get(id)({data: {user_id: id, payload: {...brain(name), workspaceId: 'workspace-' + id, accountOwnerId: id}, revision: 2}});
   window.supabase = {createClient(url, key, opts) {
     api.creates++; api.url = url; api.opts = opts;
     const authorization = opts?.global?.headers?.Authorization;
@@ -252,9 +252,9 @@ function mockClient() {
         api.reads.push({field, id, authorization});
         if (options.deferReads) return new Promise(resolve => pending.set(id, resolve));
         const name = options.existingByUser?.[id] || options.existing;
-        return Promise.resolve({data: name ? {user_id: id, payload: {...brain(name), accountOwnerId: 'payloadOwner' in options ? options.payloadOwner : id}, revision: 2} : null});
+        return Promise.resolve({data: name ? {user_id: id, payload: {...brain(name), workspaceId: 'workspace-' + id, accountOwnerId: 'payloadOwner' in options ? options.payloadOwner : id}, revision: 2} : null});
       }}; } }; }}; },
-      async rpc(name, args) { if(name==='get_gtm_brain_state')return {data:options.quarantined ? 'ownership_review' : 'empty'}; api.writes.push({...args, authorization}); return {data: args.p_expected_revision + 1}; }
+      async rpc(name, args) { if(name==='get_active_gtm_brain_state')return {data:options.quarantined ? 'ownership_review' : 'empty'}; api.writes.push({...args, authorization}); return {data: args.p_expected_revision + 1}; }
     };
   }};
 }

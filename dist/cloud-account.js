@@ -1,6 +1,6 @@
 'use strict';
 (function () {
-  const CONFIG = 'context-supabase-config-v1', CACHE = 'context-supabase-user-v2:';
+  const CONFIG = 'context-supabase-config-v1', CACHE = 'context-supabase-active-v3:';
   let client, dataClient, config, engine, user = null, mode = 'loading', screen = 'signin';
   let message = '', epoch = 0, busy = false, recovery = false, sessionKnown = false, activeSession = null;
   const gate = document.getElementById('accountGate');
@@ -12,7 +12,7 @@
   button.onclick = showAccount;
   account.addEventListener('cancel', e => { if (mode === 'migration' || busy) e.preventDefault(); });
   const errorText = e => e?.message || 'Something went wrong. Please try again.';
-  function emptyBrain() { const c = company('My company'); return {version: 1, accountOwnerId: user?.id || null, selected: c.id, companies: [c]}; }
+  function emptyBrain() { const c = company('My company'); return {version: 1, accountOwnerId: user?.id || null, workspaceId: crypto.randomUUID(), selected: c.id, companies: [c]}; }
   const identity = document.createElement('span');
   identity.id = 'accountIdentity'; identity.className = 'small muted';
   document.querySelector('main header').prepend(identity);
@@ -49,7 +49,7 @@
     document.querySelector('.local-dot').textContent = 'Private account storage';
     document.querySelector('.sidebar-bottom p').textContent = 'Your workspace belongs to your account. Export a backup for an extra copy.';
   }
-  function cacheKey() { return CACHE + config.url + ':' + user.id; }
+  function cacheKey() { return CACHE + config.url + ':' + user.id + ':' + engine.workspaceId; }
   function writeCache(data, dirty) {
     try { localStorage.setItem(cacheKey(), JSON.stringify({data, revision: engine.revision, dirty, userId: user.id, projectUrl: config.url})); }
     catch { toast('Local cache is full. Keep this tab open until cloud sync succeeds.'); }
@@ -115,7 +115,7 @@
       if (ticket !== epoch) return;
       let cached;
       try { cached = JSON.parse(localStorage.getItem(cacheKey())); } catch {}
-      const cacheBelongsToUser = cached && cached.userId === user.id && cached.projectUrl === config.url && cached.data?.accountOwnerId === user.id;
+      const cacheBelongsToUser = cached && cached.userId === user.id && cached.projectUrl === config.url && cached.data?.accountOwnerId === user.id && cached.data?.workspaceId === engine.workspaceId;
       if (cacheBelongsToUser && cached.dirty && valid(cached.data)) {
         apply(cached.data);
         if (cached.revision !== source.revision) {
@@ -225,7 +225,7 @@
     $('#cloudSignout').onclick = signout;
     const initialize = () => request(async ticket => {
       const data = emptyBrain();
-      apply(data); mode = 'ready'; message = ''; writeCache(db, true);
+      apply(data); mode = 'ready'; message = ''; engine.workspaceId = data.workspaceId; writeCache(db, true);
       await engine.enqueue(db);
       if (ticket === epoch && account.open) showAccount();
     });

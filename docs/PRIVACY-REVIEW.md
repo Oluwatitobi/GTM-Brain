@@ -52,3 +52,17 @@ Validation completed:
 Still required: two genuinely authenticated disposable test accounts over HTTP and live browser switching/import/refresh checks; authorization-safe historical evidence for each affected item; verified recovery and subsequent live load. SQL role simulation is not an end-to-end authentication test. Auth access logs have not been correlated with a reproduction. Do not call this incident fixed or the workspace restored.
 
 Recovery evidence needed: a pre-incident owner-held export or version history, original source documents/drafts with dates, or other independently attributable creation history. Compare within the restricted owner environment. Record the evidence and exact subset approved for restoration; do not infer ownership from a marker or row association. Keep unverified material quarantined and preserve the snapshot.
+
+## Separate active workspace — 2026-11-09
+
+The reporting owner stated there is no attributable historical backup and explicitly requested a fresh empty workspace. Historical recovery remains UNRESOLVED. No old payload was certified, relabelled, moved or overwritten.
+
+`202611090003_separate_active_workspace.sql` creates `gtm_active_brains` and separate state/save RPCs. The signed-in owner's identity was observed from the app's server-verified identity display. One new empty active record was provisioned for that account, with independently generated company/workspace IDs. The old `gtm_brains` rows and restricted snapshots remain untouched.
+
+The active table has forced RLS, own-account permissive and restrictive policies, minimum SELECT/INSERT/UPDATE grants, owner/workspace metadata constraints, and a SECURITY INVOKER compare-and-swap save RPC. The state RPC exposes only the caller's state. Other existing quarantined accounts remain in ownership review until separately provisioned; no historical data is migrated automatically.
+
+The frontend now reads/writes only active storage. A new cache namespace includes project, account and workspace generation. Previous browser caches are preserved but never loaded into the active workspace. Backup imports require both the same account and active workspace generation; an older same-account backup cannot silently reintroduce quarantined work.
+
+Validation before deployment: 35 automated tests pass; syntax checks, existing app verification and whitespace checks pass. The live SQL rollback suite in `supabase/tests/active_workspace_isolation.sql` passes for two synthetic authenticated-role identities, including cross-account queries/updates/forged RPCs, stale revision rejection, and old-generation save rejection. This remains SQL role simulation, not an HTTP login test.
+
+`/privacy-check.html` is a manual live-API test harness for a separately signed-in test account. It uses only public configuration, keeps its session in memory, clears password inputs, displays pass/fail results rather than workspace contents, and signs out at completion. It cannot run privileged operations. Do not enter credentials in chat or log them. Live owner save/reload, fresh sign-in and second-account HTTP verification must be recorded after observation; do not infer them from this preparation.
