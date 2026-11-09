@@ -1,4 +1,4 @@
-﻿# Context — GTM Brain
+﻿# Iconic GTM Brain
 
 Serve `dist/` over HTTP to use the account experience. The owner's central Supabase public configuration is set in `dist/auth-config.js`: see SUPABASE-SETUP.md for database and redirect setup.
 

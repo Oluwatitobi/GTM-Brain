@@ -8,9 +8,7 @@ Saved: 2026-11-07. User requested an immediate checkpoint because their computer
 - Sites project ID: appgprj_6aef07cc6bd081918de6421ce233503b
 - GitHub: https://github.com/Oluwatitobi/GTM-Brain (private), main.
 - GitHub checkout: C:\Users\HP\sites\gtm-brain-github
-- Hosted source checkout: C:\Users\HP\sites\vatam-gtm-studio
 - Current published source commit: 8dc87e977031bd25e3e7b2f60331f20b8620f4f2.
-- Website URL was renamed successfully from vatam-gtm-studio to iconic-gtm-context. Its hosting metadata still says Vatam GTM Studio; the user does not own Vatam and intends a generic product.
 
 ## User-approved next work
 
