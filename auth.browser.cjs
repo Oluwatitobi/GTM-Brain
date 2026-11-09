@@ -120,6 +120,20 @@ function browserTests(createFixture, origin = location.origin) {
       check(d.getElementById('accountGate').textContent.includes('invalid or expired'), 'Expired callback not explained');
       check(!w.location.hash && !w.location.search, 'Callback parameters remain');
     });
+    await run('account switches discard pending imports and clear open editor callbacks', async () => {
+      const {w, d, api} = await fixture({session: {user: {id: 'a'}}, existing: 'A private workspace'});
+      const input = d.getElementById('restoreFile');
+      let resolveText;
+      Object.defineProperty(input, 'files', {value: [{size: 10, text: () => new Promise(resolve => resolveText = resolve)}]});
+      input.dispatchEvent(new w.Event('change'));
+      api.emit('SIGNED_IN', {user: {id: 'b'}}); await settle();
+      resolveText(JSON.stringify(api.brain('Imported private A'))); await settle();
+      check(!d.getElementById('modal').open, 'Stale import reopened an editor');
+      check(!d.getElementById('modalContent').textContent, 'Previous account editor remained');
+      check(!d.getElementById('modalForm').onsubmit, 'Previous account save callback remained');
+      check(!d.getElementById('toast').textContent.includes('compatible'), 'Stale import was processed');
+      check(d.querySelector('main').textContent.includes('A private workspace'), 'Current account failed to load');
+    });
     frame?.remove();
     if (createFixture) return results;
     document.body.innerHTML = '<pre id="result"></pre>';
@@ -138,6 +152,7 @@ function mockClient() {
   if (options.callbackError) history.replaceState(null, '', '/?error_description=expired#access_token=expired');
   window.confirm = () => true;
   const api = window.testApi = {creates: 0, writes: [], reads: []};
+  api.brain = brain;
   let listener;
   const pending = new Map();
   api.emit = (event, session) => listener(event, session);

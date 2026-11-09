@@ -29,6 +29,8 @@
     gate.hidden = !yes;
     if (yes) {
       account.close(); $('#modal').close(); $('#modalContent').replaceChildren();
+      $('#modalForm').onsubmit = null;
+      $('#restoreFile').value = '';
       $('#toast').style.display = 'none';
     }
   }

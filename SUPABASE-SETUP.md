@@ -3,7 +3,7 @@
 Visitors sign in or create an account. They do not configure their own Supabase project.
 
 1. Select one Supabase project and apply `supabase/migrations/202611070001_gtm_brains.sql` through its SQL Editor or migration tooling. Confirm RLS and the save RPC are active.
-2. Set `url` and `key` in `dist/auth-config.js` to that project's HTTPS URL and public publishable key (or legacy anon key). These browser-safe values are public in the deployed bundle. Never use a secret, service_role key, or database password. Both values are currently blank; live login is not configured.
+2. The owner-supplied project URL and public publishable key are set in `dist/auth-config.js`. These browser-safe values are public in the deployed bundle. Never use a secret, service_role key, or database password. Configuration is present; live auth and database verification remain pending.
 3. Enable email/password signup in Supabase Authentication. Set the Site URL to `https://iconic-gtm-context.ovalwhale8.chatgpt.site/` and allow both that exact URL and `https://iconic-gtm-context.ovalwhale8.chatgpt.site/?flow=recovery` as redirects. For local tests, serve `dist` over localhost HTTP and add its origin and recovery URL separately; do not use file://.
 4. Keep the standard Supabase confirmation/recovery templates that return through its verification endpoint. The browser SDK detects callbacks and exchanges PKCE codes. Users should open confirmation and reset links in the same browser where they started the request. Expired or cross-browser PKCE links may need a new request.
 5. Google is optional. Configure the provider and authorized callback in Supabase/Google first, then set `googleEnabled: true`. It remains hidden while false. No Google provider has been verified.

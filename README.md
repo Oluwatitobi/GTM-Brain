@@ -1,6 +1,6 @@
 ﻿# Context — GTM Brain
 
-Serve `dist/` over HTTP to use the account experience. The owner must configure one central Supabase project in `dist/auth-config.js`: see SUPABASE-SETUP.md. Login remains unavailable until that configuration is supplied.
+Serve `dist/` over HTTP to use the account experience. The owner's central Supabase public configuration is set in `dist/auth-config.js`: see SUPABASE-SETUP.md for database and redirect setup.
 
 Features: separate company workspaces; structured positioning and customer context; source-labelled notes and text imports; editable prospects with stages; context-based email templates; saved drafts; activity history; JSON backup and restore; AI context/prompt export; Supabase email/password authentication, account-scoped cloud storage, and conflict detection.
 

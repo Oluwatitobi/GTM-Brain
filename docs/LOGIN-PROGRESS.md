@@ -1,5 +1,13 @@
 # Login continuation — 2026-11-07
 
+## 2026-11-09 continuation
+
+Recovered the newer GitHub main commit `fbc47f028d712290c71da4951878829e19753fa2` through the GitHub connector; the HP checkout had been behind it. Set the owner's public Supabase URL and publishable key in `dist/auth-config.js`. Google remains disabled. Added guards that discard file imports after an account/workspace switch and clear stale editor callbacks when locking the workspace.
+
+Validation: all 18 tests pass (11 DOM scenarios, their parent test, and six cloud-sync tests), syntax checks pass, and `node verify.cjs` passes. DOM tests used the already installed jsdom dependency from the hosted checkout through NODE_PATH. Browser UI verification could not run: neither browser access nor the native helper is available. Direct Supabase requests fail with network EACCES; real auth, email delivery, redirects, the database migration and RLS cannot be confirmed here.
+
+Sites source helper cannot reach `git.chatgpt-team.site:443`, so publication is blocked. The existing live site and owner-only custom audience have not changed. GitHub connector access works; use it to save the changes without overwriting the separate brain-layers branch. Resume Sites source synchronization and deployment when network access is available. Before calling login verified, exercise signup/confirmation, password recovery and cross-user RLS against the configured project. The older notes below describe the previous session.
+
 Checkout: `C:\Users\LENOVO\GTM-Brain-New`, branch `main`. Changes are local and unpublished.
 
 Implemented standard sign-in/create-account screens, confirmation messaging, password-reset email and password update, conditional Google OAuth, account menu, central public configuration, and hidden/inert workspace while signed out, loading, or recovering a password. The original local workspace and project/user caches are retained. Empty cloud accounts must explicitly choose a new workspace or import old browser data. Account transitions invalidate pending reads, close and clear edit dialogs, and discard stale file imports.
