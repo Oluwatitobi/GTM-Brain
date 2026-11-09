@@ -48,6 +48,18 @@ perform set_config('request.jwt.claim.sub','10000000-0000-4000-8000-000000000003
 perform set_config('request.jwt.claims','{"sub":"10000000-0000-4000-8000-000000000003","role":"authenticated"}',true);
 select count(*) into n from public.gtm_active_brains;
 if n<>0 or public.get_active_gtm_brain_state()<>'ownership_review' then raise exception 'Legacy quarantine failed'; end if;
+p:=jsonb_build_object('version',1,'accountOwnerId','10000000-0000-4000-8000-000000000003','workspaceId','fresh-for-quarantined','companies',jsonb_build_array(jsonb_build_object('name','SYNTHETIC FRESH C')));
+select public.save_active_gtm_brain(p,0) into r;
+if r<>1 then raise exception 'Quarantined account could not start fresh'; end if;
+select public.save_active_gtm_brain(p,1) into r;
+if r<>2 then raise exception 'Fresh account could not save'; end if;
+select count(*) into n from public.gtm_active_brains where user_id=auth.uid() and revision=2 and payload->>'workspaceId'='fresh-for-quarantined';
+if n<>1 then raise exception 'Fresh account could not reload'; end if;
+if public.get_active_gtm_brain_state()<>'ready' then raise exception 'Fresh state did not update'; end if;
+perform set_config('request.jwt.claim.sub','10000000-0000-4000-8000-000000000002',true);
+perform set_config('request.jwt.claims','{"sub":"10000000-0000-4000-8000-000000000002","role":"authenticated"}',true);
+select count(*) into n from public.gtm_active_brains where user_id='10000000-0000-4000-8000-000000000003';
+if n<>0 then raise exception 'Another account could read new fresh workspace'; end if;
 if has_table_privilege('authenticated','public.gtm_active_brains','TRUNCATE') or has_table_privilege('authenticated','public.gtm_active_brains','DELETE') then raise exception 'Excess privileges remain'; end if;
 end $$;
 reset role;

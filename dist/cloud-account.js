@@ -136,7 +136,7 @@
       if (ticket !== epoch) return;
       engine?.stop(); engine = null;
       apply(emptyBrain());
-      mode = 'load-error'; message = 'Could not load your workspace: ' + errorText(error);
+      mode = error.code === 'OWNERSHIP_REVIEW' ? 'ownership-review' : 'load-error'; message = 'Could not load your workspace: ' + errorText(error);
       lock(true); showGate();
     }
   }
@@ -151,6 +151,7 @@
     let body;
     if (mode === 'loading') body = '<h1>Opening your workspace…</h1><p role="status">Checking your account.</p>';
     else if (mode === 'unconfigured') body = '<h1>Sign-in is not available yet</h1><p>The workspace owner needs to finish account setup. Your saved browser data has been kept.</p>' + notice();
+    else if (mode === 'ownership-review') body = '<h1>Start a separate workspace</h1><p>Your earlier workspace is preserved and remains under ownership review. You can create an empty, private workspace for this account. This does not restore or change the earlier content.</p>' + notice() + '<button id="createFreshWorkspace" class="primary">Create a separate empty workspace</button><button id="gateSignout">Sign out</button>';
     else if (mode === 'load-error') body = '<h1>Your workspace could not load</h1>' + notice() + '<button id="retryLoad" class="primary">Try again</button><button id="gateSignout">Sign out</button>';
     else if (mode === 'recovery') body = '<h1>Choose a new password</h1><p>Update the password for your account.</p>' + notice() + '<form id="passwordForm"><label for="newPassword">New password</label><input id="newPassword" name="password" type="password" autocomplete="new-password" minlength="8" required><label for="confirmPassword">Confirm new password</label><input id="confirmPassword" name="confirm" type="password" autocomplete="new-password" minlength="8" required><button class="primary full" type="submit">Update password</button></form><button id="gateSignout" class="text-button">Sign out</button>';
     else {
@@ -192,6 +193,20 @@
         await loadWorkspace(ticket);
       });
     };
+    if ($('#createFreshWorkspace')) $('#createFreshWorkspace').onclick = () => request(async ticket => {
+      const expectedUser = user?.id;
+      const {data: verified, error} = await client.auth.getUser(activeSession?.access_token);
+      if (ticket !== epoch) return;
+      if (error || !expectedUser || verified?.user?.id !== expectedUser) throw Error('Your account could not be verified. Sign out and sign in again.');
+      const source = new BrainSync(dataClient, expectedUser);
+      engine = source;
+      const fresh = emptyBrain();
+      await source.enqueue(fresh);
+      if (ticket !== epoch) return;
+      if (source.pending || source.revision !== 1) throw Error('The separate workspace was not created. Try again or reload if another tab created it.');
+      mode = 'loading'; message = ''; showGate();
+      await loadWorkspace(ticket);
+    });
     if ($('#retryLoad')) $('#retryLoad').onclick = () => request(async ticket => { mode = 'loading'; showGate(); engine?.stop(); await loadWorkspace(ticket); });
     if ($('#gateSignout')) $('#gateSignout').onclick = signout;
     disableBusy();

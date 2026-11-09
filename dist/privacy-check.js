@@ -18,6 +18,27 @@
       const me=verified.data.user.id;
       if(me===target)throw Error('Use a different account from the target account.');
       status.textContent='Signed in and verified. Checking isolation…';
+      let own=await client.from('gtm_active_brains').select('user_id,payload,revision').eq('user_id',me).maybeSingle();
+      if(own.error)throw Error('Could not load the test account’s active workspace.');
+      if(!own.data){
+        const companyId=crypto.randomUUID();
+        const company={id:companyId,name:'My company',website:'',offer:'',icp:'',positioning:'',proof:'',voice:'Clear, direct, helpful. Avoid hype and unsupported claims.',competitors:'',knowledge:[],prospects:[],drafts:[],activity:[]};
+        const initial={version:1,accountOwnerId:me,workspaceId:crypto.randomUUID(),selected:companyId,companies:[company]};
+        const created=await client.rpc('save_active_gtm_brain',{p_payload:initial,p_expected_revision:0});
+        report('Account can create a separate empty active workspace',!created.error&&created.data===1);
+        own=await client.from('gtm_active_brains').select('user_id,payload,revision').eq('user_id',me).maybeSingle();
+      }
+      report('Account can load its own active workspace',!own.error&&own.data?.user_id===me&&own.data.payload.accountOwnerId===me);
+      const probeId=crypto.randomUUID();
+      const probeKey='__privacyVerification_'+probeId;
+      const probe={...own.data.payload,[probeKey]:true};
+      const saved=await client.rpc('save_active_gtm_brain',{p_payload:probe,p_expected_revision:own.data.revision});
+      report('Account can save synthetic work',!saved.error&&saved.data===own.data.revision+1);
+      const reloaded=await client.from('gtm_active_brains').select('user_id,payload,revision').eq('user_id',me).maybeSingle();
+      report('Independent API reload returns the saved work',!reloaded.error&&reloaded.data?.payload[probeKey]===true&&reloaded.data.revision===saved.data);
+      const cleaned={...reloaded.data.payload};delete cleaned[probeKey];
+      const cleanedSave=await client.rpc('save_active_gtm_brain',{p_payload:cleaned,p_expected_revision:reloaded.data.revision});
+      report('Synthetic marker is removed without changing historical work',!cleanedSave.error);
       const unfiltered=await client.from('gtm_active_brains').select('user_id');
       report('Unfiltered API query returns only the signed-in account',!unfiltered.error&&unfiltered.data.every(row=>row.user_id===me));
       const read=await client.from('gtm_active_brains').select('user_id,revision').eq('user_id',target);

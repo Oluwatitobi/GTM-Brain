@@ -84,6 +84,25 @@ function browserTests(createFixture, origin = location.origin) {
       check(!d.getElementById('startEmpty'), 'Quarantined row was treated as new');
       check(api.writes.length === 0, 'Quarantined row was overwritten');
     });
+    await run('quarantined accounts can explicitly create a separate empty workspace', async () => {
+      const {d, api} = await fixture({quarantined: true, legacy:true, session:{user:{id:'a'}}});
+      check(d.getElementById('createFreshWorkspace'), 'Fresh workspace action missing');
+      click(d,'createFreshWorkspace'); await settle();
+      check(!d.body.classList.contains('auth-locked'), 'Fresh workspace did not load');
+      check(api.writes.length===1, 'Expected exactly one creation');
+      const saved=api.writes[0].p_payload;
+      check(saved.accountOwnerId==='a' && saved.workspaceId, 'Fresh identity missing');
+      check(saved.companies.length===1 && saved.companies[0].name==='My company', 'Workspace not empty');
+      check(!JSON.stringify(saved).includes('Legacy private company'), 'Legacy content imported');
+      check(api.reads.at(-1).id==='a', 'Reload used a different account');
+    });
+    await run('failed fresh creation stays locked and preserves the review action', async () => {
+      const {d, api} = await fixture({quarantined:true,failFreshCreate:true,session:{user:{id:'a'}}});
+      click(d,'createFreshWorkspace'); await settle();
+      check(d.body.classList.contains('auth-locked'), 'Failed creation unlocked');
+      check(d.getElementById('createFreshWorkspace'), 'Cannot retry failed creation');
+      check(Object.keys(api.activeByUser).length===0, 'Failed creation changed storage');
+    });
     await run('Start new workspace never imports legacy data', async () => {
       const {d, api} = await fixture({legacy: true, session: {user: {id: 'new-user'}}});
       click(d, 'startEmpty'); await settle();
@@ -226,7 +245,7 @@ function mockClient() {
   window.GTM_AUTH_CONFIG = options.config;
   if (options.callbackError) history.replaceState(null, '', '/?error_description=expired#access_token=expired');
   window.confirm = () => true;
-  const api = window.testApi = {creates: 0, writes: [], reads: []};
+  const api = window.testApi = {creates: 0, writes: [], reads: [], activeByUser: {}};
   api.brain = brain;
   let listener;
   const pending = new Map();
@@ -251,10 +270,11 @@ function mockClient() {
       from() { return {select() { return {eq(field, id) { return {maybeSingle() {
         api.reads.push({field, id, authorization});
         if (options.deferReads) return new Promise(resolve => pending.set(id, resolve));
+        if(api.activeByUser[id])return Promise.resolve({data:api.activeByUser[id]});
         const name = options.existingByUser?.[id] || options.existing;
         return Promise.resolve({data: name ? {user_id: id, payload: {...brain(name), workspaceId: 'workspace-' + id, accountOwnerId: 'payloadOwner' in options ? options.payloadOwner : id}, revision: 2} : null});
       }}; } }; }}; },
-      async rpc(name, args) { if(name==='get_active_gtm_brain_state')return {data:options.quarantined ? 'ownership_review' : 'empty'}; api.writes.push({...args, authorization}); return {data: args.p_expected_revision + 1}; }
+      async rpc(name, args) { if(name==='get_active_gtm_brain_state')return {data:options.quarantined ? 'ownership_review' : 'empty'}; api.writes.push({...args, authorization}); if(!options.failFreshCreate)api.activeByUser[args.p_payload.accountOwnerId]={user_id:args.p_payload.accountOwnerId,payload:JSON.parse(JSON.stringify(args.p_payload)),revision:args.p_expected_revision+1}; return options.failFreshCreate?{error:{message:'Offline'}}:{data: args.p_expected_revision + 1}; }
     };
   }};
 }
