@@ -78,3 +78,21 @@ Migration `202611090004_self_service_fresh_workspace.sql` permits a first active
 The manual verification page now tests the second signed-in account's own creation (if needed), synthetic save, independent API read and cleanup, followed by cross-account direct reads/updates, forged inserts/RPCs and sign-out denial. It does not display or log any workspace payload. Credentials must be entered by the account holder in the page.
 
 37 automated tests pass. Live SQL self-service and account-boundary checks and final browser verification are recorded separately after observation. The verification tab was inspected and remained at its empty sign-in form; no second-account browser login has occurred or been claimed. The assistant has no independently controlled email/password account.
+
+## Connected Supabase audit — 2026-11-11
+
+The owner clarified that the app should remain publicly reachable while each account's workspace stays private. Sites access is public again; do not make the entire app owner-only as a substitute for account isolation.
+
+Direct inspection through the newly connected Supabase plugin found:
+- Both workspace tables have forced RLS, restrictive account/owner predicates, own-account policies and only SELECT/INSERT/UPDATE grants for authenticated clients. Save RPCs are SECURITY INVOKER and validate the payload owner.
+- A later containment step, absent from the earlier GitHub checkpoint, already exists live: `privacy_incident.account_quarantine` contains two affected accounts and both tables have restrictive `incident_quarantine` policies. Restricted preservation table `affected_records_20261109b` also exists. These were not created or lifted in this audit.
+- Current four active rows and three legacy rows have no case-insensitive literal "Vatam" match anywhere in their JSON payloads. The four additional preserved affected records also have no such literal match. This does not rule out copied text, old browser caches, a different origin, or an earlier exposure. No payloads, credentials, or other users' identities were returned or logged.
+- The private incident schema has no USAGE for anon/authenticated/service_role and its tables have no client grants.
+
+Verified live SQL role simulation in a transaction: synthetic A creation/save/reload, stale revision rejection, B unfiltered read isolation, cross-account update/direct insert and forged RPC denial, anonymous table/RPC denial, and existing quarantined-account read denial. Synthetic users and all writes were rolled back. This is NOT a fresh credential login or browser/HTTP test.
+
+Found and corrected a status mismatch: `get_active_gtm_brain_state()` reported ready for quarantined accounts although RLS hid their rows. Applied Supabase migration `20261111113819_report_quarantined_workspace_access_explicitly.sql`. It now raises a clear privacy-review error for those accounts; ordinary accounts still report ready. Verified both cases against all four existing identities using role simulation. No records were deleted, reset, relabelled, restored, or unquarantined. This improves the login error; affected accounts are intentionally still blocked pending review.
+
+Security advisors rerun: private-table no-policy notices are intentional deny-by-default; the three state/quarantine SECURITY DEFINER helpers expose only caller-specific state, have empty search paths and no PUBLIC/anon execution. Leaked-password protection is still disabled; remediation: https://supabase.com/docs/guides/auth/password-security#password-strength-and-leaked-password-protection . It is unrelated to the observed workspace-overlap route and was not changed.
+
+Limits: source Git and direct HTTP commands cannot connect from this execution environment; later shell attempts also failed sandbox helper startup. No browser-control runtime is available. The Site source helper could not open the deployed source. No frontend was changed or republished. Await the owner's report of whether Vatam is visible now, which screen/origin shows it, and whether accounts shared a browser. Reproduce that exact flow and complete independently authenticated HTTP/browser verification before calling the privacy incident resolved. Historical ownership and recovery remain unresolved.
