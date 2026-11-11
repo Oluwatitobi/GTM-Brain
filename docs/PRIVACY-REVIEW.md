@@ -115,3 +115,9 @@ Verified against the live database in rolled-back transactions:
 - Synthetic users and writes were rolled back. These remain SQL role-simulation tests, not independently authenticated browser/HTTP tests.
 
 The earlier minimal SQL fixture payloads were updated to match the real empty-company shape. Security advisors rerun with no new findings; previous intentional private-table/no-policy and caller-specific definer-helper notices and the disabled leaked-password protection warning remain. See the preceding audit for remediation and verification limits. Affected real accounts remain quarantined; no claim of recovered historical work or completed end-to-end login verification is made.
+
+## Dashboard score clarification — 2026-11-11
+
+The owner clarified that the common 17% dashboard score was the symptom they meant. The unchanged default brand voice counts as one of six fields in the old calculation; the screenshot shows empty knowledge/prospects/drafts. That shared default score is not evidence that Vatam content was shared. Do not describe this specific symptom as a reproduced privacy breach.
+
+Updated completeness and checklist calculations to exclude the unchanged generic voice. Existing saved data is preserved; custom voice still counts. Local checks pass for untouched 0%, one real field 17%, custom voice 17%, full completion 100%, and the existing app verifier. The app script URL is versioned for cache refresh. Publication is pending: the Sites source helper could not connect to git.chatgpt-team.site. No live frontend fix is claimed. Historical quarantine/recovery decisions were not changed by this UI-only correction.
