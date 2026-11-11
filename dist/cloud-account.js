@@ -1,37 +1,305 @@
-﻿'use strict';
-(function(){
-const CONFIG='context-supabase-config-v1',CACHE='context-supabase-user-v1:';
-let client=null,engine=null,user=null,mode='local',config=null,message='',epoch=0,authSubscription=null,busy=false;
-const oldPersist=persist;
-const cloudDialog=document.createElement('dialog');cloudDialog.id='cloudDialog';document.body.append(cloudDialog);
-const button=document.createElement('button');button.id='cloudAccount';button.textContent='☁ Cloud account';button.style.margin='8px 0';document.querySelector('aside nav').after(button);
-button.onclick=show;
-function status(text){$('#saveState').textContent=text;const label=document.querySelector('.local-dot');if(label)label.textContent=user?'☁ Supabase storage':'● Browser storage';const hint=document.querySelector('.sidebar-bottom p');if(hint)hint.textContent=user?'Signed in. Check cloud sync status above. Export a backup for an extra copy.':'Sign in to sync across devices, or continue with browser storage.';}
-function errorText(e){return e?.message||String(e||'Connection failed');}
-function cacheKey(){return CACHE+config.url+':'+user.id;}
-function writeCache(data,dirty){try{localStorage.setItem(cacheKey(),JSON.stringify({data,revision:engine.revision,dirty}));}catch{toast('Local cache is full. Keep this tab open until cloud sync succeeds.');}}
-function apply(data){if(!valid(data))throw Error('Cloud data is not a compatible GTM brain.');db=JSON.parse(JSON.stringify(data));if(!db.companies.some(c=>c.id===db.selected))db.selected=db.companies[0].id;view='overview';filter='';statusFilter='All statuses';editDraft=null;render();}
-function localBrain(){try{const data=JSON.parse(localStorage.getItem(KEY));if(valid(data))return data;}catch{}const c=company('My company');return {version:1,selected:c.id,companies:[c]};}
-function lock(yes){document.querySelector('main').inert=yes;$('#companySelect').disabled=yes;$('#newCompany').disabled=yes;document.querySelector('nav').inert=yes;$('#restore').disabled=yes;}
-function syncEvent(event,detail){if(event==='saving'){status('☁ Saving to Supabase…');}else if(event==='saved'){writeCache(engine.pending||db,!!engine.pending);status(engine.pending?'☁ Saving changes…':'☁ Saved to Supabase');message='';}else if(event==='conflict'){mode='conflict';message='Another device changed your cloud brain. Export your current work, then load the cloud version. No cloud data was overwritten.';writeCache(db,true);status('⚠ Cloud conflict — open Cloud account');toast('Sync paused: another device has newer data.');}else{message='Cloud save failed: '+errorText(detail);status('⚠ Saved on this device; cloud sync pending');writeCache(db,true);toast(message);}if(cloudDialog.open)show();}
-persist=function(){if(!user){const result=oldPersist();if(config)status('● Saved locally — sign in to sync');return result;}writeCache(db,true);if(mode==='ready'){engine.enqueue(db);}else status(mode==='conflict'?'⚠ Cloud conflict — changes kept locally':'● Saved on this device — cloud setup pending');return true;};
-async function sessionChanged(session){const e=++epoch;engine?.stop();engine=null;user=session?.user||null;message='';if(!user){mode='local';lock(false);apply(localBrain());status(config?'● Saved locally — sign in to sync':'● Saved locally');if(cloudDialog.open)show();return;}mode='loading';lock(true);status('☁ Loading your cloud brain…');engine=new BrainSync(client,user.id,syncEvent);try{const row=await engine.read();if(e!==epoch)return;let cached;try{cached=JSON.parse(localStorage.getItem(cacheKey()));}catch{}if(cached?.dirty&&valid(cached.data)){apply(cached.data);if(cached.revision!==engine.revision){engine.blocked=true;mode='conflict';message='This device has unsynced changes and the cloud has a newer version. Export your work before loading the cloud version.';status('⚠ Cloud conflict — open Cloud account');}else{mode='ready';engine.enqueue(db);}}else if(row){apply(row.payload);mode='ready';writeCache(db,false);status('☁ Saved to Supabase');}else{apply(localBrain());mode='migration';message='Your cloud brain is empty. Choose Upload current workspace to migrate this browser’s data, or Start empty.';status('☁ Choose how to start — Cloud account');show();}}catch(err){if(e!==epoch)return;mode='load-error';message='Could not load cloud data: '+errorText(err);status('⚠ Cloud unavailable — open Cloud account');show();}finally{if(e===epoch){lock(mode==='load-error');if(cloudDialog.open)show();}}}
-async function connect(c){if(busy)throw Error('Please wait for the current request.');engine?.stop();authSubscription?.unsubscribe();if(client)await client.auth.stopAutoRefresh();config=c;localStorage.setItem(CONFIG,JSON.stringify(c));if(!window.supabase?.createClient)throw Error('Supabase SDK did not load. Reload the app.');client=window.supabase.createClient(c.url,c.key,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:false}});authSubscription=client.auth.onAuthStateChange((event,session)=>{if(event==='SIGNED_IN'||event==='SIGNED_OUT'||event==='INITIAL_SESSION'){if(session?.user?.id===user?.id&&mode!=='local')return;setTimeout(()=>sessionChanged(session),0);}}).data.subscription;const {data,error}=await client.auth.getSession();if(error)throw error;await sessionChanged(data.session);}
-function show(){const signed=!!user;cloudDialog.innerHTML=`<div class="card-head"><h2>Supabase cloud storage</h2><button id="closeCloud" aria-label="Close cloud settings">✕</button></div><p class="small muted">${signed?'Signed in as '+esc(user.email||user.id):'Connect your project, then sign in to keep your brain across devices.'}</p>${message?`<p class="hint" role="status">${esc(message)}</p>`:''}${!signed?`<form id="cloudConfigForm"><label for="supabaseUrl">Project URL</label><input id="supabaseUrl" type="url" required placeholder="https://your-project.supabase.co" value="${esc(config?.url||'')}"><label for="supabaseKey">Public publishable key</label><input id="supabaseKey" required placeholder="sb_publishable_…" value="${esc(config?.key||'')}"><p class="source">Use your publishable key or legacy anon key. Never enter a secret or service-role key.</p><button class="full" type="submit">Save project connection</button></form>${client?`<form id="cloudAuthForm"><label for="cloudEmail">Email</label><input id="cloudEmail" name="email" autocomplete="username" type="email" required><label for="cloudPassword">Password</label><input id="cloudPassword" name="password" autocomplete="current-password" type="password" required minlength="8"><div class="actions"><button type="submit" name="intent" value="signup">Create account</button><button type="submit" class="primary" name="intent" value="signin">Sign in</button></div><button type="button" class="text-button" id="resetPassword">Forgot password?</button></form>`:''}`:`<div class="actions" style="flex-wrap:wrap">${mode==='migration'?'<button id="startEmpty">Start empty</button><button class="primary" id="uploadLocal">Upload current workspace</button>':''}${mode==='conflict'?'<button id="cloudBackup">Export current work</button><button class="primary" id="loadCloud">Load cloud version</button>':''}${mode==='ready'?'<button id="retrySync">Sync now</button><button id="loadCloud">Reload cloud version</button>':''}${mode==='load-error'?'<button id="retryLoad">Retry connection</button>':''}<button id="cloudSignout">Sign out</button></div><p class="source">Your company workspaces, notes, prospects, drafts, and activity are stored in your account. This version uses one private workspace record per user.</p>`}`;
-$('#closeCloud').onclick=()=>cloudDialog.close();if(!cloudDialog.open)cloudDialog.showModal();
-if($('#cloudConfigForm'))$('#cloudConfigForm').onsubmit=async e=>{e.preventDefault();try{const url=new URL($('#supabaseUrl').value.trim()),key=$('#supabaseKey').value.trim();if(url.protocol!=='https:'||url.username||url.password||url.search||url.hash||url.pathname!=='/')throw Error('Enter the HTTPS project origin only.');let role='';if(key.startsWith('eyJ')){try{const part=key.split('.')[1];role=JSON.parse(atob(part.replace(/-/g,'+').replace(/_/g,'/'))).role;}catch{}}if(!key.startsWith('sb_publishable_')&&role!=='anon')throw Error('Use a public publishable key or legacy anon key, not a secret key.');await connect({url:url.origin,key});message='Project configured. Apply the database migration, then sign in.';show();}catch(err){message=errorText(err);show();}};
-if($('#cloudAuthForm'))$('#cloudAuthForm').onsubmit=async e=>{e.preventDefault();if(busy)return;busy=true;const f=new FormData(e.target),action=e.submitter?.value;try{const credentials={email:f.get('email'),password:f.get('password')};const result=action==='signup'?await client.auth.signUp(credentials):await client.auth.signInWithPassword(credentials);if(result.error)throw result.error;if(!result.data.session)message='Account created. Confirm your email, then sign in.';else await sessionChanged(result.data.session);}catch(err){message=errorText(err);}finally{busy=false;show();}};
-if($('#resetPassword'))$('#resetPassword').onclick=async()=>{const email=$('#cloudEmail').value.trim();if(!email)return toast('Enter your email first.');const {error}=await client.auth.resetPasswordForEmail(email);message=error?errorText(error):'Password recovery requested. Follow your project’s configured recovery flow.';show();};
-if($('#cloudSignout'))$('#cloudSignout').onclick=async()=>{if(!confirm('Any pending cloud changes stay in this device’s account cache. Sign out?'))return;try{const {error}=await client.auth.signOut({scope:'local'});if(error)throw error;await sessionChanged(null);}catch(err){message=errorText(err);show();}};
-async function initialiseEmpty(useLocal){if(busy)return;busy=true;try{if(!useLocal){const c=company('My company');apply({version:1,selected:c.id,companies:[c]});}mode='ready';writeCache(db,true);await engine.enqueue(db);show();}finally{busy=false;}}
-if($('#uploadLocal'))$('#uploadLocal').onclick=()=>initialiseEmpty(true);if($('#startEmpty'))$('#startEmpty').onclick=()=>initialiseEmpty(false);
-if($('#cloudBackup'))$('#cloudBackup').onclick=()=>download('gtm-brain-unsynced-backup.json',JSON.stringify(db,null,2),'application/json');
-if($('#loadCloud'))$('#loadCloud').onclick=async()=>{if(busy)return;if(!confirm('Export a backup first if you need this device’s changes. Loading the cloud version replaces the current workspace on this device. Continue?'))return;busy=true;lock(true);try{if(engine.inflight)await engine.inflight;const row=await engine.read();if(!row)throw Error('No cloud workspace found.');apply(row.payload);engine.pending=null;engine.blocked=false;mode='ready';message='Loaded the latest cloud version.';writeCache(db,false);status('☁ Saved to Supabase');}catch(err){message=errorText(err);}finally{lock(false);busy=false;show();}};
-if($('#retryLoad'))$('#retryLoad').onclick=async()=>{const {data,error}=await client.auth.getSession();if(error){message=errorText(error);show();}else await sessionChanged(data.session);};
-if($('#retrySync'))$('#retrySync').onclick=async()=>{await engine.enqueue(db);show();};
-}
-window.addEventListener('online',()=>{if(mode==='ready')engine?.flush();});
-window.addEventListener('beforeunload',e=>{if(user&&(engine?.pending||engine?.inflight)){e.preventDefault();e.returnValue='Cloud changes are still pending.';}});
-try{config=JSON.parse(localStorage.getItem(CONFIG)||'null');}catch{}
-if(config?.url&&config?.key){lock(true);connect(config).catch(err=>{message=errorText(err);status('⚠ Cloud connection failed');lock(false);show();});}
+'use strict';
+(function () {
+  const CONFIG = 'context-supabase-config-v1', CACHE = 'context-supabase-active-v3:';
+  let client, dataClient, config, engine, user = null, mode = 'loading', screen = 'signin';
+  let message = '', epoch = 0, busy = false, recovery = false, sessionKnown = false, activeSession = null;
+  const gate = document.getElementById('accountGate');
+  const account = document.createElement('dialog');
+  account.id = 'cloudDialog'; document.body.append(account);
+  const button = document.createElement('button');
+  button.id = 'cloudAccount'; button.textContent = 'Account';
+  document.querySelector('aside nav').after(button);
+  button.onclick = showAccount;
+  account.addEventListener('cancel', e => { if (mode === 'migration' || busy) e.preventDefault(); });
+  const errorText = e => e?.message || 'Something went wrong. Please try again.';
+  function emptyBrain() { const c = company('My company'); return {version: 1, accountOwnerId: user?.id || null, workspaceId: crypto.randomUUID(), selected: c.id, companies: [c]}; }
+  const identity = document.createElement('span');
+  identity.id = 'accountIdentity'; identity.className = 'small muted';
+  document.querySelector('main header').prepend(identity);
+  function sessionDataClient(session) {
+    if (!session?.access_token) throw Error('Your session could not be verified. Sign out and sign in again.');
+    // Pin every data request to this session. A delayed request must never adopt
+    // the shared auth client's newer account token while switching accounts.
+    return window.supabase.createClient(config.url, config.key, {
+      auth: {persistSession: false, autoRefreshToken: false, detectSessionInUrl: false},
+      global: {headers: {Authorization: 'Bearer ' + session.access_token}}
+    });
+  }
+  function apply(data) {
+    if (!valid(data)) throw Error('This workspace is not a compatible GTM brain.');
+    if (user && data.accountOwnerId !== user.id) throw Error('This workspace needs an ownership review. Its contents are hidden and have not been changed.');
+    db = JSON.parse(JSON.stringify(data));
+    if (!db.companies.some(c => c.id === db.selected)) db.selected = db.companies[0].id;
+    view = 'overview'; filter = ''; statusFilter = 'All statuses'; editDraft = null; render();
+  }
+  function lock(yes) {
+    document.body.classList.toggle('auth-locked', yes);
+    document.querySelector('main').inert = yes;
+    document.querySelector('aside').inert = yes;
+    gate.hidden = !yes;
+    if (yes) {
+      account.close(); $('#modal').close(); $('#modalContent').replaceChildren();
+      $('#modalForm').onsubmit = null;
+      $('#restoreFile').value = '';
+      $('#toast').style.display = 'none';
+    }
+  }
+  function status(text) {
+    $('#saveState').textContent = text;
+    document.querySelector('.local-dot').textContent = 'Private account storage';
+    document.querySelector('.sidebar-bottom p').textContent = 'Your workspace belongs to your account. Export a backup for an extra copy.';
+  }
+  function cacheKey() { return CACHE + config.url + ':' + user.id + ':' + engine.workspaceId; }
+  function writeCache(data, dirty) {
+    try { localStorage.setItem(cacheKey(), JSON.stringify({data, revision: engine.revision, dirty, userId: user.id, projectUrl: config.url})); }
+    catch { toast('Local cache is full. Keep this tab open until cloud sync succeeds.'); }
+  }
+  function syncEvent(source, event, detail) {
+    if (source !== engine || !user) return;
+    if (event === 'saving') status('Saving…');
+    else if (event === 'saved') { writeCache(source.pending || db, !!source.pending); status(source.pending ? 'Saving changes…' : 'All changes saved'); }
+    else if (event === 'conflict') {
+      mode = 'conflict'; message = 'Another device has newer changes. Export your work before loading the cloud version.';
+      writeCache(db, true); status('Sync paused — open Account');
+    } else { message = 'Cloud save failed: ' + errorText(detail); writeCache(db, true); status('Saved on this device; sync pending'); }
+    if (account.open) showAccount();
+  }
+  persist = function () {
+    if (!user || !['ready', 'conflict'].includes(mode) || recovery) return false;
+    writeCache(db, true);
+    if (mode === 'ready') engine.enqueue(db);
+    else status('Sync paused — changes kept on this device');
+    return true;
+  };
+  // Invalidate the old session synchronously. Defer SDK work outside its callback.
+  function acceptSession(session, event = '') {
+    if (event === 'PASSWORD_RECOVERY') recovery = true;
+    const next = session?.user || null;
+    if (sessionKnown && next?.id === user?.id && event !== 'PASSWORD_RECOVERY') {
+      activeSession = session;
+      if (next && event === 'TOKEN_REFRESHED') {
+        dataClient = sessionDataClient(session);
+        if (engine) engine.client = dataClient;
+      }
+      return;
+    }
+    sessionKnown = true;
+    const ticket = ++epoch;
+    engine?.stop(); engine = null; dataClient = null; activeSession = session; user = next; busy = false; message = '';
+    identity.textContent = '';
+    button.textContent = user ? 'My account' : 'Account';
+    mode = user ? 'loading' : 'signedout';
+    if (!user) recovery = false;
+    lock(true); apply(emptyBrain()); showGate();
+    if (user) {
+      try { dataClient = sessionDataClient(session); }
+      catch (error) { mode = 'load-error'; message = errorText(error); showGate(); return; }
+      setTimeout(() => loadWorkspace(ticket), 0);
+    }
+  }
+  async function loadWorkspace(ticket) {
+    if (ticket !== epoch || !user) return;
+    try {
+      // getSession reads browser storage. Verify the token with the auth server
+      // before trusting the cached user identity or reading any workspace.
+      const session = activeSession, expectedUser = user.id;
+      const {data: verified, error: verificationError} = await client.auth.getUser(session.access_token);
+      if (ticket !== epoch) return;
+      if (verificationError || !verified?.user || verified.user.id !== expectedUser) throw Error('Your account could not be verified. Sign out and sign in again.');
+      user = verified.user;
+      identity.textContent = 'Signed in as ' + (user.email || user.id);
+      if (recovery) { mode = 'recovery'; showGate(); return; }
+      const source = new BrainSync(dataClient, user.id, (event, detail) => syncEvent(source, event, detail));
+      engine = source;
+      const row = await source.read();
+      if (ticket !== epoch) return;
+      let cached;
+      try { cached = JSON.parse(localStorage.getItem(cacheKey())); } catch {}
+      const cacheBelongsToUser = cached && cached.userId === user.id && cached.projectUrl === config.url && cached.data?.accountOwnerId === user.id && cached.data?.workspaceId === engine.workspaceId;
+      if (cacheBelongsToUser && cached.dirty && valid(cached.data)) {
+        apply(cached.data);
+        if (cached.revision !== source.revision) {
+          source.blocked = true; mode = 'conflict';
+          message = 'This device has unsynced changes and the cloud has a newer version. Export your work before loading the cloud version.';
+          status('Sync paused — open Account');
+        } else { mode = 'ready'; source.enqueue(db); }
+      } else if (row) { apply(row.payload); mode = 'ready'; writeCache(db, false); status('All changes saved'); }
+      else {
+        // Never offer the unowned legacy browser workspace to another account.
+        apply(emptyBrain()); mode = 'migration';
+        message = 'This account has no workspace yet. Start a new private workspace.';
+        status('Choose how to start — open Account');
+      }
+      lock(false);
+      if (mode === 'migration' || mode === 'conflict') showAccount();
+    } catch (error) {
+      if (ticket !== epoch) return;
+      engine?.stop(); engine = null;
+      apply(emptyBrain());
+      mode = error.code === 'OWNERSHIP_REVIEW' ? 'ownership-review' : 'load-error'; message = 'Could not load your workspace: ' + errorText(error);
+      lock(true); showGate();
+    }
+  }
+  function redirectUrl(reset = false) {
+    const url = new URL(location.pathname, location.origin);
+    if (reset) url.searchParams.set('flow', 'recovery');
+    return url.href;
+  }
+  function notice() { return message ? `<p class="hint" role="status">${esc(message)}</p>` : ''; }
+  function showGate() {
+    if (gate.hidden) return;
+    let body;
+    if (mode === 'loading') body = '<h1>Opening your workspace…</h1><p role="status">Checking your account.</p>';
+    else if (mode === 'unconfigured') body = '<h1>Sign-in is not available yet</h1><p>The workspace owner needs to finish account setup. Your saved browser data has been kept.</p>' + notice();
+    else if (mode === 'ownership-review') body = '<h1>Start a separate workspace</h1><p>Your earlier workspace is preserved and remains under ownership review. You can create an empty, private workspace for this account. This does not restore or change the earlier content.</p>' + notice() + '<button id="createFreshWorkspace" class="primary">Create a separate empty workspace</button><button id="gateSignout">Sign out</button>';
+    else if (mode === 'load-error') body = '<h1>Your workspace could not load</h1>' + notice() + '<button id="retryLoad" class="primary">Try again</button><button id="gateSignout">Sign out</button>';
+    else if (mode === 'recovery') body = '<h1>Choose a new password</h1><p>Update the password for your account.</p>' + notice() + '<form id="passwordForm"><label for="newPassword">New password</label><input id="newPassword" name="password" type="password" autocomplete="new-password" minlength="8" required><label for="confirmPassword">Confirm new password</label><input id="confirmPassword" name="confirm" type="password" autocomplete="new-password" minlength="8" required><button class="primary full" type="submit">Update password</button></form><button id="gateSignout" class="text-button">Sign out</button>';
+    else {
+      const signup = screen === 'signup', reset = screen === 'reset';
+      body = `<h1>${reset ? 'Reset your password' : signup ? 'Create your account' : 'Welcome back'}</h1><p>${reset ? 'We’ll email you a link to choose a new password.' : 'Keep your company context, prospects, and drafts together in your private workspace.'}</p>${notice()}<form id="cloudAuthForm"><label for="cloudEmail">Email</label><input id="cloudEmail" name="email" type="email" autocomplete="username" required>${reset ? '' : `<label for="cloudPassword">Password</label><input id="cloudPassword" name="password" type="password" autocomplete="${signup ? 'new-password' : 'current-password'}" ${signup ? 'minlength="8"' : ''} required>`}<button class="primary full" type="submit">${reset ? 'Send reset link' : signup ? 'Create account' : 'Sign in'}</button></form>${!reset && config.googleEnabled ? '<button id="googleSignIn" class="full">Continue with Google</button>' : ''}<div class="auth-links"><button class="text-button" id="switchAuth">${signup || reset ? 'Back to sign in' : 'Create an account'}</button>${!reset && !signup ? '<button class="text-button" id="forgotPassword">Forgot password?</button>' : ''}</div>`;
+    }
+    gate.innerHTML = `<section class="auth-card card" aria-labelledby="accountTitle"><div id="accountTitle" class="eyebrow">ICONIC GTM BRAIN</div>${body}</section>`;
+    if ($('#switchAuth')) $('#switchAuth').onclick = () => { screen = screen === 'signin' ? 'signup' : 'signin'; message = ''; showGate(); };
+    if ($('#forgotPassword')) $('#forgotPassword').onclick = () => { screen = 'reset'; message = ''; showGate(); };
+    if ($('#cloudAuthForm')) $('#cloudAuthForm').onsubmit = e => {
+      e.preventDefault();
+      const form = new FormData(e.target), intent = screen;
+      request(async ticket => {
+        const email = form.get('email').trim(), password = form.get('password');
+        let result;
+        if (intent === 'reset') result = await client.auth.resetPasswordForEmail(email, {redirectTo: redirectUrl(true)});
+        else if (intent === 'signup') result = await client.auth.signUp({email, password, options: {emailRedirectTo: redirectUrl()}});
+        else result = await client.auth.signInWithPassword({email, password});
+        if (ticket !== epoch) return;
+        if (result.error) throw result.error;
+        if (intent === 'reset') message = 'If an account exists for this email, a reset link will arrive shortly. Open it in this browser.';
+        else if (result.data.session) acceptSession(result.data.session);
+        else message = 'Check your email to confirm your account, then return to sign in. Open the confirmation link in this browser.';
+      });
+    };
+    if ($('#googleSignIn')) $('#googleSignIn').onclick = () => request(async () => {
+      const {error} = await client.auth.signInWithOAuth({provider: 'google', options: {redirectTo: redirectUrl()}});
+      if (error) throw error;
+    });
+    if ($('#passwordForm')) $('#passwordForm').onsubmit = e => {
+      e.preventDefault(); const form = new FormData(e.target);
+      request(async ticket => {
+        if (form.get('password') !== form.get('confirm')) throw Error('The passwords do not match.');
+        const {error} = await client.auth.updateUser({password: form.get('password')});
+        if (ticket !== epoch) return;
+        if (error) throw error;
+        recovery = false; history.replaceState(null, '', location.pathname);
+        mode = 'loading'; message = ''; showGate();
+        await loadWorkspace(ticket);
+      });
+    };
+    if ($('#createFreshWorkspace')) $('#createFreshWorkspace').onclick = () => request(async ticket => {
+      const expectedUser = user?.id;
+      const {data: verified, error} = await client.auth.getUser(activeSession?.access_token);
+      if (ticket !== epoch) return;
+      if (error || !expectedUser || verified?.user?.id !== expectedUser) throw Error('Your account could not be verified. Sign out and sign in again.');
+      const source = new BrainSync(dataClient, expectedUser);
+      engine = source;
+      const fresh = emptyBrain();
+      await source.enqueue(fresh);
+      if (ticket !== epoch) return;
+      if (source.pending || source.revision !== 1) throw Error('The separate workspace was not created. Try again or reload if another tab created it.');
+      mode = 'loading'; message = ''; showGate();
+      await loadWorkspace(ticket);
+    });
+    if ($('#retryLoad')) $('#retryLoad').onclick = () => request(async ticket => { mode = 'loading'; showGate(); engine?.stop(); await loadWorkspace(ticket); });
+    if ($('#gateSignout')) $('#gateSignout').onclick = signout;
+    disableBusy();
+  }
+  function disableBusy() {
+    for (const root of [gate, account]) {
+      root.setAttribute('aria-busy', String(busy));
+      root.querySelectorAll('button,input').forEach(el => el.disabled = busy);
+    }
+  }
+  async function request(action) {
+    if (busy) return;
+    const ticket = epoch; busy = true; message = ''; disableBusy();
+    try { await action(ticket); } catch (error) { if (ticket === epoch) message = errorText(error); }
+    finally { if (ticket === epoch) { busy = false; showGate(); if (account.open) showAccount(); } }
+  }
+  async function signout() {
+    if (!confirm('Pending changes stay in this device’s account cache. Sign out?')) return;
+    await request(async ticket => {
+      const {error} = await client.auth.signOut({scope: 'local'});
+      if (ticket !== epoch) return;
+      if (error) throw error;
+      history.replaceState(null, '', location.pathname); acceptSession(null);
+    });
+  }
+  function showAccount() {
+    if (!user || !gate.hidden) return;
+    account.innerHTML = `<div class="card-head"><h2>Your account</h2><button id="closeCloud" aria-label="Close account menu">✕</button></div><p class="small">Signed in as ${esc(user.email || user.id)}</p>${notice()}<div class="actions">${mode === 'migration' ? '<button class="primary" id="startEmpty">Start a new workspace</button>' : ''}${mode === 'conflict' ? '<button id="cloudBackup">Export current work</button><button id="loadCloud">Load cloud version</button>' : ''}${mode === 'ready' ? '<button id="retrySync">Sync now</button><button id="loadCloud">Reload cloud version</button>' : ''}<button id="cloudSignout">Sign out</button></div><p class="source">Your workspace is private to this account. Your GTM Brain sign-in is separate from your ChatGPT sign-in. Export a backup before replacing any work.</p>`;
+    $('#closeCloud').onclick = () => { if (mode !== 'migration' && !busy) account.close(); };
+    if (!account.open) account.showModal();
+    $('#cloudSignout').onclick = signout;
+    const initialize = () => request(async ticket => {
+      const data = emptyBrain();
+      apply(data); mode = 'ready'; message = ''; engine.workspaceId = data.workspaceId; writeCache(db, true);
+      await engine.enqueue(db);
+      if (ticket === epoch && account.open) showAccount();
+    });
+    if ($('#startEmpty')) $('#startEmpty').onclick = initialize;
+    if ($('#cloudBackup')) $('#cloudBackup').onclick = () => download('gtm-brain-unsynced-backup.json', JSON.stringify(db, null, 2), 'application/json');
+    if ($('#retrySync')) $('#retrySync').onclick = () => request(() => engine.enqueue(db));
+    if ($('#loadCloud')) $('#loadCloud').onclick = () => request(async ticket => {
+      if (!confirm('Loading the cloud version replaces this device’s workspace. Export a backup first if needed. Continue?')) return;
+      const source = engine;
+      if (source.inflight) await source.inflight;
+      if (ticket !== epoch) return;
+      const row = await source.read();
+      if (ticket !== epoch) return;
+      if (!row) throw Error('No cloud workspace found.');
+      apply(row.payload); source.pending = null; source.blocked = false; mode = 'ready';
+      message = 'Loaded the latest cloud version.'; writeCache(db, false); status('All changes saved');
+    });
+    disableBusy();
+  }
+  function validateConfig(value) {
+    const url = new URL(value?.url), key = value?.key?.trim();
+    if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash || url.pathname !== '/') throw Error('Invalid account configuration. Contact the workspace owner.');
+    let role;
+    if (key?.startsWith('eyJ')) {
+      try { role = JSON.parse(atob(key.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))).role; } catch {}
+    }
+    if (!/^sb_publishable_[A-Za-z0-9_-]+$/.test(key || '') && role !== 'anon') throw Error('Account setup requires a public publishable key. Contact the workspace owner.');
+    return {url: url.origin, key, googleEnabled: value.googleEnabled === true};
+  }
+  async function start() {
+    lock(true); apply(emptyBrain()); showGate();
+    try {
+      let saved;
+      try { saved = JSON.parse(localStorage.getItem(CONFIG)); } catch {}
+      // Central configuration takes precedence. Keep legacy values untouched.
+      const central = window.GTM_AUTH_CONFIG;
+      config = validateConfig(central?.url || central?.key ? central : saved);
+      if (!window.supabase?.createClient) throw Error('Account services did not load. Please reload the page.');
+      const callback = new URL(location.href), hash = new URLSearchParams(location.hash.slice(1));
+      recovery = callback.searchParams.get('flow') === 'recovery' || hash.get('type') === 'recovery';
+      const callbackError = hash.get('error_description') || callback.searchParams.get('error_description');
+      client = window.supabase.createClient(config.url, config.key, {auth: {persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, flowType: 'pkce'}});
+      client.auth.onAuthStateChange((event, session) => {
+        if (['INITIAL_SESSION', 'SIGNED_IN', 'SIGNED_OUT', 'PASSWORD_RECOVERY', 'TOKEN_REFRESHED'].includes(event)) acceptSession(session, event);
+      });
+      const initialEpoch = epoch;
+      const {data, error} = await client.auth.getSession();
+      if (error) throw error;
+      if (epoch === initialEpoch || !sessionKnown) acceptSession(data.session);
+      if (callbackError) { message = 'This account link is invalid or expired. Request a new link and try again.'; showGate(); }
+      if (callback.searchParams.has('code') || hash.has('access_token') || callbackError) history.replaceState(null, '', location.pathname + (recovery && user ? '?flow=recovery' : ''));
+    } catch (error) {
+      mode = 'unconfigured'; message = config ? errorText(error) : ''; lock(true); showGate();
+    }
+  }
+  window.addEventListener('online', () => { if (mode === 'ready') engine?.flush(); });
+  // A restored back/forward-cache page must never reveal the previous account.
+  window.addEventListener('pagehide', () => { ++epoch; engine?.stop(); engine = null; lock(true); apply(emptyBrain()); });
+  window.addEventListener('pageshow', event => { if (event.persisted) location.reload(); });
+  window.addEventListener('beforeunload', e => { if (user && (engine?.pending || engine?.inflight)) { e.preventDefault(); e.returnValue = ''; } });
+  start();
 })();

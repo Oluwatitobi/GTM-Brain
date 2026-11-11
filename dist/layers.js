@@ -45,7 +45,7 @@ function form(item){
       const name=v.name.trim();if(!name)return toast('Enter a name.');
       const {sources,ignored}=parseSources(v.sources,item?.sources),confidence=CONFIDENCE.includes(v.confidence)?v.confidence:'';
       const data={name,summary:v.summary.trim(),details:v.details.trim(),confidence,sources,updated:new Date().toISOString()};
-      if(item)Object.assign(item,data);else L[key].unshift({...data,id:uid(),active:true,origin:'manual'});
+      if(item)Object.assign(item,data);else ensureLayer(c,key).unshift({...data,id:uid(),active:true,origin:'manual'});
       log((item?'Updated ':'Added ')+m.single+': '+name);render();
       if(ignored)toast(ignored+' source line(s) were not valid http or https links and were ignored.');
     });
@@ -57,7 +57,7 @@ document.addEventListener('click',e=>{
   else if(a==='layer-add')form();
   else if(a==='layer-edit'){const i=find();if(i)form(i)}
   else if(a==='layer-toggle'){const i=find();if(i){i.active=i.active===false;i.updated=new Date().toISOString();log((i.active?'Activated ':'Deactivated ')+META[tab].single+': '+i.name);render()}}
-  else if(a==='layer-delete'){const i=find();if(i)modal('Delete '+META[tab].single+'?',`<p>Remove ${esc(i.name)} from your brain layers?</p>`,()=>{L[tab]=L[tab].filter(x=>x.id!==id);log('Deleted '+META[tab].single+': '+i.name);render()})}
+  else if(a==='layer-delete'){const i=find(),key=tab;if(i)modal('Delete '+META[key].single+'?',`<p>Remove ${esc(i.name)} from your brain layers?</p>`,()=>{const arr=ensureLayer(current(),key),at=arr.findIndex(x=>x.id===id);if(at>=0)arr.splice(at,1);log('Deleted '+META[key].single+': '+i.name);render()})}
 });
 globalThis.layersView=layersView;
 })();

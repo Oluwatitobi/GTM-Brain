@@ -1,0 +1,51 @@
+begin;
+insert into auth.users(id,aud,role) values ('10000000-0000-4000-8000-000000000001','authenticated','authenticated'),('10000000-0000-4000-8000-000000000002','authenticated','authenticated'),('10000000-0000-4000-8000-000000000003','authenticated','authenticated');
+insert into public.gtm_brains(user_id,payload) values
+('10000000-0000-4000-8000-000000000001','{"version":1,"accountOwnerId":"10000000-0000-4000-8000-000000000001","companies":[{"id":"synthetic-a","name":"SYNTHETIC A"}]}'),
+('10000000-0000-4000-8000-000000000002','{"version":1,"accountOwnerId":"10000000-0000-4000-8000-000000000002","companies":[{"id":"synthetic-b","name":"SYNTHETIC B"}]}'),
+('10000000-0000-4000-8000-000000000003','{"version":1,"companies":[{"id":"synthetic-legacy","name":"SYNTHETIC LEGACY"}]}');
+set local role authenticated;
+do $$
+declare me uuid; other_id uuid; n int; r bigint; rejected boolean; p jsonb;
+begin
+foreach me in array array['10000000-0000-4000-8000-000000000001'::uuid,'10000000-0000-4000-8000-000000000002'::uuid] loop
+other_id := case when me='10000000-0000-4000-8000-000000000001' then '10000000-0000-4000-8000-000000000002'::uuid else '10000000-0000-4000-8000-000000000001'::uuid end;
+perform set_config('request.jwt.claim.sub',me::text,true);
+perform set_config('request.jwt.claims',jsonb_build_object('sub',me,'role','authenticated')::text,true);
+if auth.uid() is distinct from me then raise exception 'Test identity setup failed'; end if;
+select count(*) into n from public.gtm_brains;
+if n<>1 then raise exception 'Unfiltered select isolation failed'; end if;
+select count(*) into n from public.gtm_brains where user_id=other_id;
+if n<>0 then raise exception 'Targeted read isolation failed'; end if;
+update public.gtm_brains set revision=99 where user_id=other_id;
+get diagnostics n=row_count;
+if n<>0 then raise exception 'Cross-account update failed'; end if;
+p:=jsonb_build_object('version',1,'accountOwnerId',me,'companies',jsonb_build_array(jsonb_build_object('name','SYNTHETIC')));
+rejected:=false;
+begin update public.gtm_brains set user_id=other_id where user_id=me; exception when insufficient_privilege then rejected:=true; end;
+if not rejected then raise exception 'Account reassignment accepted'; end if;
+rejected:=false;
+begin update public.gtm_brains set payload=p-'accountOwnerId' where user_id=me; exception when insufficient_privilege then rejected:=true; end;
+if not rejected then raise exception 'Unmarked direct save accepted'; end if;
+rejected:=false;
+begin perform public.save_gtm_brain(jsonb_set(p,'{accountOwnerId}',to_jsonb(other_id::text)),1); exception when insufficient_privilege then rejected:=true; end;
+if not rejected then raise exception 'Forged RPC accepted'; end if;
+rejected:=false;
+begin perform public.save_gtm_brain(p-'accountOwnerId',1); exception when insufficient_privilege then rejected:=true; end;
+if not rejected then raise exception 'Unmarked RPC accepted'; end if;
+select public.save_gtm_brain(p,1) into r;
+if r<>2 then raise exception 'CAS increment failed'; end if;
+rejected:=false;
+begin perform public.save_gtm_brain(p,1); exception when serialization_failure then rejected:=true; end;
+if not rejected then raise exception 'Stale revision accepted'; end if;
+if public.get_gtm_brain_state()<>'ready' then raise exception 'Ready state failed'; end if;
+end loop;
+perform set_config('request.jwt.claim.sub','10000000-0000-4000-8000-000000000003',true);
+perform set_config('request.jwt.claims','{"sub":"10000000-0000-4000-8000-000000000003","role":"authenticated"}',true);
+select count(*) into n from public.gtm_brains;
+if n<>0 or public.get_gtm_brain_state()<>'ownership_review' then raise exception 'Legacy quarantine failed'; end if;
+if has_table_privilege('authenticated','public.gtm_brains','TRUNCATE') or has_table_privilege('authenticated','public.gtm_brains','DELETE') then raise exception 'Excess privileges remain'; end if;
+end $$;
+reset role;
+rollback;
+select 'PASS: two synthetic SQL identities; all test data rolled back; no HTTP authentication tested' as isolation_result;

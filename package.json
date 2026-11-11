@@ -1,0 +1,11 @@
+﻿{
+    "name":  "iconic-gtm-context",
+    "private":  true,
+    "scripts":  {
+                    "test":  "node --test cloud-sync.test.cjs auth.dom.test.cjs layers.test.cjs research.test.mjs",
+                    "test:browser": "node --test auth.browser.cjs"
+                },
+    "devDependencies":  {
+                            "jsdom":  "^31.0.0"
+                        }
+}

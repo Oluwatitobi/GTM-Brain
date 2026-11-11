@@ -1,0 +1,14 @@
+[hidden]{display:none!important}
+body.auth-locked>aside,body.auth-locked>main{display:none!important}
+.auth-gate{min-height:100dvh;display:grid;place-items:center;padding:28px 18px;background:radial-gradient(ellipse at top,#e7eee1,transparent 65%)}
+.auth-card{width:min(100%,460px);padding:36px;box-shadow:0 18px 70px #203d2610}
+.auth-card h1{font-size:29px;letter-spacing:-1px;margin-top:20px}
+.auth-card p{color:#58675d}
+.auth-card form>.primary{margin-top:24px}
+.auth-card input:focus-visible{outline:3px solid #9dc9aa;outline-offset:2px}
+.auth-links{display:flex;justify-content:space-between;gap:12px;margin-top:20px;flex-wrap:wrap}
+#googleSignIn{margin-top:12px}
+#cloudAccount{margin:12px 0}
+#cloudDialog .actions{flex-wrap:wrap;justify-content:flex-start}
+button:disabled{opacity:.6;cursor:wait}
+@media(max-width:500px){.auth-card{padding:24px}}

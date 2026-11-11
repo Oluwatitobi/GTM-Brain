@@ -167,7 +167,7 @@ test('researched items pass the app\'s own layer validation and render safely', 
   const r = finalizeResearch(raw({ offerings: [item({ name: '<img src=x onerror=alert(1)>', source_ids: ['S1', 'S2'], confidence: 'high' })], proof: [item({ name: 'Acme' })] }), sources, NOW, newId);
   ctx.layersFromResearch = JSON.parse(JSON.stringify(r.layers));
   assert.equal(vm.runInContext('validLayers(layersFromResearch)', ctx), true);
-  vm.runInContext("Object.assign(layersOf(current()), layersFromResearch);view='layers';layersView();", ctx);
+  vm.runInContext("current().layers=layersFromResearch;view='layers';layersView();", ctx);
   const html = nodes.get('#content').innerHTML;
   assert.ok(html.includes('&lt;img src=x onerror=alert(1)&gt;'));
   assert.ok(!html.includes('<img src=x'));
