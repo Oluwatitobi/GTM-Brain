@@ -17,6 +17,66 @@ const errResponse=(status,body)=>({ok:false,status,json:async()=>body});
 const item=(over={})=>({name:'Item',summary:'s',details:'d',confidence:'medium',sources:[{url:'https://example.com/pricing',title:'Pricing'}],...over});
 const goodBody=(layers={},context)=>({ok:true,summary:'A company.',gaps:['No pricing found'],dropped:2,layers:{offerings:[item({name:'Pro plan'})],proof:[item({name:'Acme'})],...layers},...(context===undefined?{}:{context}),sources:[{id:'S1',url:'https://example.com/',title:'Home',kind:'site'},{id:'S2',url:'https://news.test/x',title:'News',kind:'web'}]});
 const field=(text,urls=['https://example.com/pricing'])=>({text,sources:urls.map(url=>({url,title:'Src'}))});
+
+test('approved research flows into context, prospect suggestions and automatic email drafts',async()=>{
+  const h=load({fetchImpl:async()=>okResponse(goodBody({
+    offerings:[item({name:'Analytics',summary:'Understand product usage'})],
+    segments:[item({name:'Software teams'})],personas:[item({name:'Product leads'})],
+    usecases:[item({name:'Improve onboarding'})],triggers:[item({name:'New product launch'})]
+  }))});
+  await h.run("GTMResearch.run('example.com')");
+  assert.equal(h.run("linkedContext(current()).offer"),'','unapproved results must not propagate');
+  h.run('GTMResearch.applyAll()');
+  assert.match(h.run('linkedContext(current()).offer'),/Analytics/);
+  assert.match(h.run('linkedContext(current()).icp'),/Software teams/);
+  assert.match(h.run('linkedContext(current()).icp'),/Product leads/);
+  assert.match(h.run('suggestedOpportunity(current())'),/New product launch/);
+  h.run('knowledge()');
+  assert.match(h.nodes.get('#content').innerHTML,/From Brain layers/);
+  assert.match(h.nodes.get('#content').innerHTML,/Understand product usage/);
+  h.run("current().prospects.push({id:'target',name:'Target Co',contact:'',notes:'',opportunity:''});emails()");
+  assert.equal(h.nodes.get('#draftProspect').value,'target');
+  assert.match(h.nodes.get('#body').value,/Analytics/);
+  assert.match(h.nodes.get('#body').value,/Improve onboarding/);
+  assert.doesNotMatch(h.nodes.get('#body').value,/From the context I have:/,'seller layers must not become invented prospect facts');
+  assert.equal(h.run("current().offer"),'','derived context must not become a stored manual override');
+});
+
+test('layer context tracks edits, activation and deletion without changing manual overrides or other companies',()=>{
+  const h=load();
+  h.run("ensureLayer(current(),'offerings').push({id:'offer',name:'Initial offer',active:true})");
+  assert.match(h.run('linkedContext(current()).offer'),/Initial offer/);
+  h.run("layersOf(current()).offerings[0].name='Updated offer'");
+  assert.match(h.run('linkedContext(current()).offer'),/Updated offer/);
+  h.run("layersOf(current()).offerings[0].active=false");
+  assert.equal(h.run('linkedContext(current()).offer'),'');
+  h.run("layersOf(current()).offerings[0].active=true;current().offer='My edited offer'");
+  assert.equal(h.run('linkedContext(current()).offer'),'My edited offer');
+  h.run("current().offer='';ensureLayer(current(),'offerings').splice(0,1)");
+  assert.equal(h.run('linkedContext(current()).offer'),'');
+  h.run("const other=company('Other');db.companies.push(other);db.selected=other.id");
+  assert.equal(h.run('linkedContext(current()).offer'),'');
+  assert.equal(h.run("'layers' in current()"),false);
+});
+
+test('saving an unrelated context edit keeps layer-derived fields linked',()=>{
+  const h=load();
+  h.run("ensureLayer(current(),'offerings').push({id:'offer',name:'Live offering',active:true});knowledge()");
+  h.ctx.FormData=class{constructor(){return [['name','Renamed'],['website',''],['offer','Live offering'],['icp',''],['positioning',''],['proof',''],['voice','Clear, direct, helpful. Avoid hype and unsupported claims.'],['competitors','']];}};
+  h.nodes.get('#knowledgeForm').onsubmit({preventDefault(){},target:{}});
+  assert.equal(h.run('current().name'),'Renamed');
+  assert.equal(h.run('current().offer'),'');
+  h.run("layersOf(current()).offerings[0].name='New live offering'");
+  assert.equal(h.run('linkedContext(current()).offer'),'New live offering');
+});
+
+test('linked context survives storage reload and inactive items stay out of the email prompt',()=>{
+  const h=load();
+  h.run("ensureLayer(current(),'offerings').push({id:'a',name:'Visible offer',active:true},{id:'b',name:'Hidden offer',active:false});persist();db=JSON.parse(localStorage.getItem(KEY))");
+  assert.match(h.run('linkedContext(current()).offer'),/Visible offer/);
+  assert.doesNotMatch(h.run('contextPrompt()'),/Hidden offer/);
+  assert.equal(h.run('valid(db)'),true);
+});
 const state=h=>JSON.parse(h.run('JSON.stringify(GTMResearch.state&&{status:GTMResearch.state.status,message:GTMResearch.state.message,picked:[...(GTMResearch.state.picked||[])]})')||'null');
 
 test('a successful run sends the signed-in user\'s token and lands in review without touching the workspace',async()=>{
