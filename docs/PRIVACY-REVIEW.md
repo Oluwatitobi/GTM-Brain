@@ -96,3 +96,22 @@ Found and corrected a status mismatch: `get_active_gtm_brain_state()` reported r
 Security advisors rerun: private-table no-policy notices are intentional deny-by-default; the three state/quarantine SECURITY DEFINER helpers expose only caller-specific state, have empty search paths and no PUBLIC/anon execution. Leaked-password protection is still disabled; remediation: https://supabase.com/docs/guides/auth/password-security#password-strength-and-leaked-password-protection . It is unrelated to the observed workspace-overlap route and was not changed.
 
 Limits: source Git and direct HTTP commands cannot connect from this execution environment; later shell attempts also failed sandbox helper startup. No browser-control runtime is available. The Site source helper could not open the deployed source. No frontend was changed or republished. Await the owner's report of whether Vatam is visible now, which screen/origin shows it, and whether accounts shared a browser. Reproduce that exact flow and complete independently authenticated HTTP/browser verification before calling the privacy incident resolved. Historical ownership and recovery remain unresolved.
+
+## Empty initialization enforced — 2026-11-11
+
+The owner selected private rows per user with database-enforced isolation. The supplied screenshot showed a different signed-in account with "My company", zero knowledge/prospects/drafts and the default 17% completeness score. The owner confirmed the accounts did not share a browser. This does not reproduce or resolve the earlier Vatam exposure.
+
+Applied migration `20261111115131_enforce_empty_private_workspace_creation.sql`. A SECURITY INVOKER trigger in the restricted `gtm_private` schema validates every active-workspace INSERT, including direct REST inserts: revision 1, one default company, empty knowledge/prospects/drafts/activity and blank business fields, matching selection, no extra starter fields. The existing generic brand voice or blank voice is accepted. Initial company content is rejected rather than copied or silently deleted. On UPDATE, row owner, payload owner and workspace generation cannot change. Existing RLS/quarantine and save revision rules remain in place.
+
+No existing payloads were rewritten, erased, restored or unquarantined. The application remains publicly reachable. This database-only change is already live and does not require a frontend deployment.
+
+Verified against the live database in rolled-back transactions:
+- Both blank and existing-default-voice initialization work.
+- Seeded company name, offer, notes, prospects, drafts, extra fields and multiple initial companies are rejected.
+- Direct seeded inserts and forged owner RPCs fail.
+- A can save synthetic private content; B starts blank and cannot see or modify A.
+- Normal own save/reload works, stale revisions fail, workspace reassignment fails, anonymous reads fail.
+- The updated pre-existing active-isolation suite also passes, including legacy-review fresh creation, account boundaries and old-generation saves.
+- Synthetic users and writes were rolled back. These remain SQL role-simulation tests, not independently authenticated browser/HTTP tests.
+
+The earlier minimal SQL fixture payloads were updated to match the real empty-company shape. Security advisors rerun with no new findings; previous intentional private-table/no-policy and caller-specific definer-helper notices and the disabled leaked-password protection warning remain. See the preceding audit for remediation and verification limits. Affected real accounts remain quarantined; no claim of recovered historical work or completed end-to-end login verification is made.

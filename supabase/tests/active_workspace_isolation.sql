@@ -1,8 +1,8 @@
 begin;
 insert into auth.users(id,aud,role) values ('10000000-0000-4000-8000-000000000001','authenticated','authenticated'),('10000000-0000-4000-8000-000000000002','authenticated','authenticated'),('10000000-0000-4000-8000-000000000003','authenticated','authenticated');
 insert into public.gtm_active_brains(user_id,payload) values
-('10000000-0000-4000-8000-000000000001','{"version":1,"accountOwnerId":"10000000-0000-4000-8000-000000000001","workspaceId":"10000000-0000-4000-8000-000000000001","companies":[{"id":"synthetic-a","name":"SYNTHETIC A"}]}'),
-('10000000-0000-4000-8000-000000000002','{"version":1,"accountOwnerId":"10000000-0000-4000-8000-000000000002","workspaceId":"10000000-0000-4000-8000-000000000002","companies":[{"id":"synthetic-b","name":"SYNTHETIC B"}]}');
+('10000000-0000-4000-8000-000000000001','{"version":1,"accountOwnerId":"10000000-0000-4000-8000-000000000001","workspaceId":"10000000-0000-4000-8000-000000000001","selected":"synthetic-a","companies":[{"id":"synthetic-a","name":"My company","website":"","offer":"","icp":"","positioning":"","proof":"","voice":"","competitors":"","knowledge":[],"prospects":[],"drafts":[],"activity":[]}]}'),
+('10000000-0000-4000-8000-000000000002','{"version":1,"accountOwnerId":"10000000-0000-4000-8000-000000000002","workspaceId":"10000000-0000-4000-8000-000000000002","selected":"synthetic-b","companies":[{"id":"synthetic-b","name":"My company","website":"","offer":"","icp":"","positioning":"","proof":"","voice":"","competitors":"","knowledge":[],"prospects":[],"drafts":[],"activity":[]}]}');
 insert into public.gtm_brains(user_id,payload) values
 ('10000000-0000-4000-8000-000000000003','{"version":1,"companies":[{"id":"synthetic-legacy","name":"SYNTHETIC LEGACY"}]}');
 set local role authenticated;
@@ -48,7 +48,7 @@ perform set_config('request.jwt.claim.sub','10000000-0000-4000-8000-000000000003
 perform set_config('request.jwt.claims','{"sub":"10000000-0000-4000-8000-000000000003","role":"authenticated"}',true);
 select count(*) into n from public.gtm_active_brains;
 if n<>0 or public.get_active_gtm_brain_state()<>'ownership_review' then raise exception 'Legacy quarantine failed'; end if;
-p:=jsonb_build_object('version',1,'accountOwnerId','10000000-0000-4000-8000-000000000003','workspaceId','fresh-for-quarantined','companies',jsonb_build_array(jsonb_build_object('name','SYNTHETIC FRESH C')));
+p:='{"version":1,"accountOwnerId":"10000000-0000-4000-8000-000000000003","workspaceId":"fresh-for-quarantined","selected":"synthetic-c","companies":[{"id":"synthetic-c","name":"My company","website":"","offer":"","icp":"","positioning":"","proof":"","voice":"","competitors":"","knowledge":[],"prospects":[],"drafts":[],"activity":[]}]}'::jsonb;
 select public.save_active_gtm_brain(p,0) into r;
 if r<>1 then raise exception 'Quarantined account could not start fresh'; end if;
 select public.save_active_gtm_brain(p,1) into r;
