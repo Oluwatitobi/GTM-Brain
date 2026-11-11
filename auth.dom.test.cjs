@@ -4,6 +4,44 @@ const fs = require('node:fs');
 const {JSDOM} = require('jsdom');
 const {browserTests, mockClient} = require('./auth.browser.cjs');
 
+test('saved company knowledge appears once in the library, updates and survives reload without crossing companies', t => {
+  const html = fs.readFileSync('dist/index.html', 'utf8').replace(/<script[\s\S]*?<\/script>/g, '').replace(/<link[^>]*>/g, '').replace('id="accountGate"', 'id="unusedGate"');
+  const make = saved => {
+    const dom = new JSDOM(html, {url: 'https://app.example/', runScripts: 'outside-only'});
+    t.after(() => dom.window.close());
+    const w=dom.window;
+    w.HTMLDialogElement.prototype.close=function(){this.removeAttribute('open');};
+    w.HTMLDialogElement.prototype.showModal=function(){this.setAttribute('open','');};
+    if(saved)w.localStorage.setItem('context-gtm-brain-v1',saved);
+    w.eval(fs.readFileSync('dist/app.js','utf8'));
+    return w;
+  };
+  const w=make(),d=w.document;
+  d.querySelector('[data-view="knowledge"]').click();
+  d.querySelector('#name').value='Test company';
+  d.querySelector('#offer').value='Product <safe> & services';
+  d.querySelector('#icp').value='Small software teams';
+  d.querySelector('#knowledgeForm').dispatchEvent(new w.Event('submit',{bubbles:true,cancelable:true}));
+  assert.match(d.querySelector('#companyKnowledgeEntry').textContent,/Product <safe> & services/);
+  assert.match(d.querySelector('#companyKnowledgeEntry').textContent,/Small software teams/);
+  assert.equal(d.querySelector('#companyKnowledgeEntry safe'),null);
+  d.querySelector('#offer').value='Updated product';
+  d.querySelector('#knowledgeForm').dispatchEvent(new w.Event('submit',{bubbles:true,cancelable:true}));
+  assert.equal(d.querySelectorAll('#companyKnowledgeEntry').length,1);
+  assert.match(d.querySelector('#companyKnowledgeEntry').textContent,/Updated product/);
+  assert.doesNotMatch(d.querySelector('#companyKnowledgeEntry').textContent,/Product <safe>/);
+  const saved=w.localStorage.getItem('context-gtm-brain-v1');
+  assert.equal(JSON.parse(saved).companies[0].knowledge.length,0,'saving fields must not duplicate them as notes');
+  const reload=make(saved);
+  reload.document.querySelector('[data-view="knowledge"]').click();
+  assert.match(reload.document.querySelector('#companyKnowledgeEntry').textContent,/Updated product/);
+  d.querySelector('#newCompany').click();
+  d.querySelector('#modalForm [name="name"]').value='Other company';
+  d.querySelector('#modalForm').dispatchEvent(new w.Event('submit',{bubbles:true,cancelable:true}));
+  assert.equal(d.querySelector('#companyKnowledgeEntry'),null);
+  assert.doesNotMatch(d.querySelector('#content').textContent,/Updated product/);
+});
+
 test('layer form feeds the context form and a draft through normal tab clicks', t => {
   const html = fs.readFileSync('dist/index.html', 'utf8').replace(/<script[\s\S]*?<\/script>/g, '').replace(/<link[^>]*>/g, '').replace('id="accountGate"', 'id="unusedGate"');
   const dom = new JSDOM(html, {url: 'https://app.example/', runScripts: 'outside-only'});
