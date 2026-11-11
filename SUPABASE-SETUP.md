@@ -34,9 +34,9 @@ Official references:
 
 ## Company research function (Edge Function)
 
-`supabase/functions/research-company` researches a company from its website and returns Octave-style brain layers (offerings, segments, personas, use cases, competitors, proof, buying triggers). Each item cites the pages it came from, and items without a real source are dropped. The app does not call it yet; the in-app "Research company" button is the next step.
+`supabase/functions/research-company` researches a company from its website and the web, and returns Octave-style brain layers (offerings, segments, personas, use cases, competitors, proof, buying triggers) plus drafts of the six Context library fields (offer, ICP, positioning, proof, voice, competitors). Each item cites the pages it came from, and items without a real source are dropped. In the app, use **Brain layers > Research company**: results appear for review, drafted fields only ever fill empty fields, and nothing is saved until you click **Add selected** or **Add all**.
 
-Pipeline: Firecrawl maps and scrapes the company's site, optional treg calls add data, then Claude turns everything into structured layers. Web content is treated as untrusted data and the model's output is checked against the sources that were actually read.
+Pipeline: Firecrawl maps and scrapes the company's own site (up to 8 pages) and runs two web searches for third-party context (competitors, funding, news), optional treg calls add data, then Claude turns everything into structured output. Sources are labelled by kind (company site, web search, treg), and claims that rest only on a third party get lower confidence. Web content is treated as untrusted data and the model's answer is checked against the sources that were actually read.
 
 1. Apply `supabase/migrations/202611070002_research_runs.sql` in the SQL Editor. It adds the per-user daily limit that protects your API spend, because sign-ups are open.
 2. Set the secrets. Run this on your own machine, and never paste keys into chat, source code or the browser:
@@ -54,6 +54,6 @@ Pipeline: Firecrawl maps and scrapes the company's site, optional treg calls add
    Each treg call is capped at $0.05. Without these secrets the function runs on Firecrawl and Claude only.
 4. Deploy: `supabase functions deploy research-company --project-ref <project-ref>`.
 
-Settings (all optional): `RESEARCH_DAILY_LIMIT` (runs per user per 24 hours, default 5) and `ANTHROPIC_MODEL` (default `claude-sonnet-5-5`, chosen for speed and cost because Supabase ends requests after 150 seconds).
+Settings (all optional): `RESEARCH_DAILY_LIMIT` (runs per user per 24 hours, default 5), `ANTHROPIC_MODEL` (default `claude-sonnet-5-5`, chosen for speed and cost because Supabase ends requests after 150 seconds) and `RESEARCH_WEB_SEARCH=off` (skips the web searches and reads only the company's own site; each run uses fewer Firecrawl credits).
 
-Validation: `node --test research.test.mjs` covers the logic. The function itself, the live APIs and the database limit have not been run against a real project yet.
+Validation: `npm test` covers the logic and the in-app flow with a mocked function. The function itself, the live Firecrawl, treg and Anthropic calls, and the database limit have not been run against a real project yet.

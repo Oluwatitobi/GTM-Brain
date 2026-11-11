@@ -15,7 +15,8 @@ function load({fetchImpl,token='tok-123'}={}){
 const okResponse=body=>({ok:true,status:200,json:async()=>body});
 const errResponse=(status,body)=>({ok:false,status,json:async()=>body});
 const item=(over={})=>({name:'Item',summary:'s',details:'d',confidence:'medium',sources:[{url:'https://example.com/pricing',title:'Pricing'}],...over});
-const goodBody=(layers={})=>({ok:true,summary:'A company.',gaps:['No pricing found'],dropped:2,layers:{offerings:[item({name:'Pro plan'})],proof:[item({name:'Acme'})],...layers},sources:[{id:'S1',url:'https://example.com/',title:'Home'}]});
+const goodBody=(layers={},context)=>({ok:true,summary:'A company.',gaps:['No pricing found'],dropped:2,layers:{offerings:[item({name:'Pro plan'})],proof:[item({name:'Acme'})],...layers},...(context===undefined?{}:{context}),sources:[{id:'S1',url:'https://example.com/',title:'Home',kind:'site'},{id:'S2',url:'https://news.test/x',title:'News',kind:'web'}]});
+const field=(text,urls=['https://example.com/pricing'])=>({text,sources:urls.map(url=>({url,title:'Src'}))});
 const state=h=>JSON.parse(h.run('JSON.stringify(GTMResearch.state&&{status:GTMResearch.state.status,message:GTMResearch.state.message,picked:[...(GTMResearch.state.picked||[])]})')||'null');
 
 test('a successful run sends the signed-in user\'s token and lands in review without touching the workspace',async()=>{
@@ -126,4 +127,82 @@ test('the layers page shows the Research button and the panel',async()=>{
   assert.ok(h.nodes.get('#content').innerHTML.includes('data-action="research-open"'));
   await h.run("GTMResearch.run('example.com')");
   assert.ok(h.nodes.get('#content').innerHTML.includes('Review research for example.com'));
+});
+
+const CTX={offer:field('We sell workflow software.'),icp:field('Mid-market logistics firms.'),positioning:field('Faster onboarding than rivals.'),proof:field('Northwind cut onboarding 31%.'),voice:field('Plain and direct.'),competitors:field('Rivals include Foo and Bar.')};
+
+test('drafted context fills only empty fields, treats the default voice as empty, and records sources in a note',async()=>{
+  const h=load({fetchImpl:async()=>okResponse(goodBody({},CTX))});
+  h.run("current().icp='Our existing ICP text';current().positioning='   '");
+  await h.run("GTMResearch.run('example.com')");
+  assert.equal(h.run('current().offer'),'','reviewing must not change any field');
+  assert.equal(h.run('current().voice'),'Clear, direct, helpful. Avoid hype and unsupported claims.','the untouched default voice is what gets replaced');
+  const picked=state(h).picked;
+  assert.ok(picked.includes('ctx:offer')&&picked.includes('ctx:voice')&&picked.includes('ctx:positioning'));
+  assert.ok(!picked.includes('ctx:icp'),'a field that already has text is never selected');
+  h.run('GTMResearch.apply()');
+  assert.equal(h.run('current().offer'),'We sell workflow software.');
+  assert.equal(h.run('current().icp'),'Our existing ICP text','existing text is never overwritten');
+  assert.equal(h.run('current().positioning'),'Faster onboarding than rivals.');
+  assert.equal(h.run('current().voice'),'Plain and direct.');
+  assert.equal(h.run('current().competitors'),'Rivals include Foo and Bar.');
+  const note=JSON.parse(h.run('JSON.stringify(current().knowledge[0])'));
+  assert.match(note.title,/Research sources: example\.com/);
+  assert.equal(note.source,'Company research');
+  assert.ok(note.text.includes('Offer & products')&&note.text.includes('https://example.com/pricing'));
+  assert.ok(!note.text.includes('Ideal customer profile'),'unfilled fields are not listed');
+  assert.equal(h.run("valid({version:1,selected:db.selected,companies:db.companies})"),true);
+});
+
+test('unticked context fields are not applied, and Add all ignores unticking',async()=>{
+  let h=load({fetchImpl:async()=>okResponse(goodBody({},CTX))});
+  await h.run("GTMResearch.run('example.com')");
+  h.run("GTMResearch.state.picked.delete('ctx:offer');GTMResearch.state.picked.delete('offerings:0')");
+  h.run('GTMResearch.apply()');
+  assert.equal(h.run('current().offer'),'');
+  assert.equal(h.run("layersOf(current()).offerings.length"),0);
+  assert.equal(h.run('current().icp'),'Mid-market logistics firms.');
+
+  h=load({fetchImpl:async()=>okResponse(goodBody({},CTX))});
+  await h.run("GTMResearch.run('example.com')");
+  h.run('GTMResearch.state.picked.clear()');
+  h.run('GTMResearch.applyAll()');
+  assert.equal(h.run('GTMResearch.state'),null);
+  assert.equal(h.run('current().offer'),'We sell workflow software.');
+  assert.equal(h.run('layerTotal(current())'),2);
+});
+
+test('context without a usable source, or in the wrong shape, is ignored by the browser',async()=>{
+  const bad={offer:field('No link',['javascript:alert(1)']),icp:{text:'No sources',sources:[]},positioning:'plain string',proof:null,voice:field('Good voice'),competitors:{text:5,sources:[{url:'https://example.com/'}]}};
+  const h=load({fetchImpl:async()=>okResponse(goodBody({},bad))});
+  await h.run("GTMResearch.run('example.com')");
+  assert.deepEqual(JSON.parse(h.run('JSON.stringify(Object.keys(GTMResearch.state.result.context))')),['voice']);
+  let h2=load({fetchImpl:async()=>okResponse(goodBody({},'nonsense'))});
+  await h2.run("GTMResearch.run('example.com')");
+  assert.match(state(h2).message,/unexpected answer/);
+  const h3=load({fetchImpl:async()=>okResponse(goodBody({}))}); // older server without context
+  await h3.run("GTMResearch.run('example.com')");
+  assert.equal(state(h3).status,'review');
+});
+
+test('the review panel lists context fields, marks filled ones as kept, and offers Add all with a count',async()=>{
+  const h=load({fetchImpl:async()=>okResponse(goodBody({},CTX))});
+  h.run("current().icp='Already here'");
+  await h.run("GTMResearch.run('example.com')");
+  const html=h.run('researchPanel()');
+  assert.ok(html.includes('Company context'));
+  assert.ok(html.includes('We sell workflow software.'));
+  assert.ok(html.includes('already filled, kept as is'));
+  assert.ok(html.includes('data-action="research-apply-all"'));
+  assert.ok(html.includes('Add all (7)'),'2 layer items + 5 fillable context fields');
+  assert.ok(html.includes('7 of 7 selected'));
+  assert.ok(html.includes('Sources read (2)')&&html.includes('web search'));
+  assert.ok(!html.includes('javascript:'));
+});
+
+test('context text is escaped in the review panel',async()=>{
+  const h=load({fetchImpl:async()=>okResponse(goodBody({},{offer:field('<img src=x onerror=alert(1)>')}))});
+  await h.run("GTMResearch.run('example.com')");
+  const html=h.run('researchPanel()');
+  assert.ok(html.includes('&lt;img src=x onerror=alert(1)&gt;')&&!html.includes('<img src=x'));
 });
