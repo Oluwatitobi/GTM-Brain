@@ -57,3 +57,27 @@ Pipeline: Firecrawl maps and scrapes the company's own site (up to 8 pages) and 
 Settings (all optional): `RESEARCH_DAILY_LIMIT` (runs per user per 24 hours, default 5), `ANTHROPIC_MODEL` (default `claude-sonnet-5-5`, chosen for speed and cost because Supabase ends requests after 150 seconds) and `RESEARCH_WEB_SEARCH=off` (skips the web searches and reads only the company's own site; each run uses fewer Firecrawl credits).
 
 Validation: `npm test` covers the logic and the in-app flow with a mocked function. The function itself, the live Firecrawl, treg and Anthropic calls, and the database limit have not been run against a real project yet.
+
+## Connect other tools (MCP server, read-only)
+
+`supabase/functions/brain-mcp` lets other tools read the signed-in user's GTM Brain over MCP (the Model Context Protocol): Claude Code, Cursor, Codex, or any agent or HTTP tool that can send a request header. It is read-only. Nine tools: `get_context_pack` (a ready-to-use text pack for writing outreach), `get_company_context`, `get_layers`, `search_brain`, `list_companies`, `list_prospects`, `get_prospect`, `list_knowledge_notes` and `get_knowledge_note`. Drafts and the activity log are never exposed, and there are no write tools.
+
+1. Run `supabase/migrations/20261111160000_mcp_tokens.sql` in the SQL Editor. It adds a token table, in which only a hash of each token is stored, and four functions.
+2. Deploy the function **with JWT checking turned off**. Callers send their own access token, not a Supabase sign-in token, so the gateway must not require one. The function checks the token itself. No new secrets are needed.
+
+   ```bash
+   npx supabase functions deploy brain-mcp --no-verify-jwt --use-api --project-ref <project-ref>
+   ```
+
+3. In the app, click **Connect tools** in the sidebar, name a token (for example "Claude Code") and create it. The token is shown once. Copy the ready-made command for your tool. You can create up to 5 active tokens and revoke any of them at any time.
+4. To test from a terminal:
+
+   ```bash
+   curl -s -X POST https://<project-ref>.supabase.co/functions/v1/brain-mcp -H "Authorization: Bearer <token>" -H "Content-Type: application/json" -H "Accept: application/json, text/event-stream" -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
+   ```
+
+How it stays private: a token maps to one user, and the function reads only that user's active workspace, using the same owner check as the table's own policy. It never reads the old quarantined table. Tokens can be revoked instantly. Text that came from the web or from AI is returned as data with a notice not to treat it as instructions, but a connected AI tool can still be influenced by such text, so connect only tools you trust, and revoke tokens you no longer use.
+
+Limits of this version: the claude.ai and ChatGPT web connectors need a sign-in (OAuth) flow that this version does not provide, so use tools that accept an access-token header. It answers single requests only (no streaming or sessions), and it has no rate limit yet.
+
+Validation: `npm test` covers the protocol, every tool, and the in-app panel. `supabase/tests/mcp_tokens_isolation.sql` checks the token isolation, and it passed on a local PostgreSQL 16 with a stand-in for Supabase's roles. Their other two SQL tests could not run there because a migration calls `public.gtm_workspace_is_quarantined()`, which no migration in this repository defines. The function was run locally over HTTP with a stand-in database client. It has not been deployed to a real Supabase project yet.
