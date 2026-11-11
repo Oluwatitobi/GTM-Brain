@@ -29,7 +29,8 @@ function itemHTML(i){
 }
 function layersView(){
   const c=current(),L=layersOf(c),m=META[tab],items=L[tab];
-  $('#content').innerHTML=head('BRAIN LAYERS','The structure behind your story.','Approved definitions of what you sell, who you serve and how you win. Switch an item off to keep it out of drafts and the AI context export.',`<button class="primary" data-action="layer-add">＋ Add ${esc(m.single)}</button>`)
+  $('#content').innerHTML=head('BRAIN LAYERS','The structure behind your story.','Approved definitions of what you sell, who you serve and how you win. Switch an item off to keep it out of drafts and the AI context export.',`${globalThis.researchPanel?'<button data-action="research-open">Research company</button> ':''}<button class="primary" data-action="layer-add">＋ Add ${esc(m.single)}</button>`)
+    +(globalThis.researchPanel?globalThis.researchPanel():'')
     +`<div class="tabs" role="tablist">${LAYER_KEYS.map(k=>`<button role="tab" aria-selected="${k===tab}" class="${k===tab?'active':''}" data-action="layer-tab" data-id="${k}">${META[k].icon} ${esc(META[k].label)} <b>${L[k].length}</b></button>`).join('')}</div>`
     +`<p class="muted small">${esc(m.desc)}</p><div class="list">${items.length?items.map(itemHTML).join(''):`<div class="card empty"><span class="symbol">${m.icon}</span>No ${esc(m.label.toLowerCase())} yet.<br>Add one to start shaping this layer.</div>`}</div>`;
 }

@@ -301,5 +301,15 @@
   window.addEventListener('pagehide', () => { ++epoch; engine?.stop(); engine = null; lock(true); apply(emptyBrain()); });
   window.addEventListener('pageshow', event => { if (event.persisted) location.reload(); });
   window.addEventListener('beforeunload', e => { if (user && (engine?.pending || engine?.inflight)) { e.preventDefault(); e.returnValue = ''; } });
+  // Read-only hook for other scripts (company research) to call the owner's functions as the signed-in user.
+  // It exposes neither the client nor the session, and returns null unless the workspace is ready for this user.
+  window.GTM_ACCOUNT = Object.freeze({
+    projectUrl: () => (config && config.url) || null,
+    async accessToken() {
+      if (mode !== 'ready' || !user || !client) return null;
+      const {data} = await client.auth.getSession(), session = data && data.session;
+      return session && session.user && session.user.id === user.id ? session.access_token : null;
+    }
+  });
   start();
 })();
