@@ -4,5 +4,5 @@ window.GTM_AUTH_CONFIG = Object.freeze({
   url: 'https://ojegmdlcydpbkjvvsdqj.supabase.co',
   key: 'sb_publishable_Wgk7844X_isDFf-WDkdDtQ_-xkdOdMc',
   // Enable only after configuring the Google provider and redirect URLs.
-  googleEnabled: false
+  googleEnabled: true
 });
