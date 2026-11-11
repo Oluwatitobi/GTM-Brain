@@ -4,6 +4,43 @@ const fs = require('node:fs');
 const {JSDOM} = require('jsdom');
 const {browserTests, mockClient} = require('./auth.browser.cjs');
 
+test('company names can be created, renamed independently, and restored after reload', t => {
+  const html = fs.readFileSync('dist/index.html', 'utf8').replace(/<script[\s\S]*?<\/script>/g, '').replace(/<link[^>]*>/g, '').replace('id="accountGate"', 'id="unusedGate"');
+  const dom = new JSDOM(html, {url: 'https://app.example/', runScripts: 'outside-only'});
+  t.after(() => dom.window.close());
+  const w = dom.window, d = w.document;
+  w.HTMLDialogElement.prototype.close = function () { this.removeAttribute('open'); };
+  w.HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', ''); };
+  w.eval(fs.readFileSync('dist/app.js', 'utf8'));
+  const submit = name => {
+    d.querySelector('#modalForm [name="name"]').value = name;
+    d.getElementById('modalForm').dispatchEvent(new w.Event('submit', {bubbles: true, cancelable: true}));
+  };
+  d.getElementById('newCompany').click(); submit('First company');
+  d.getElementById('newCompany').click(); submit('Second company');
+  const selected = d.getElementById('companySelect');
+  const firstId = selected.options[1].value, secondId = selected.value;
+  d.getElementById('renameCompany').click(); submit('  Second renamed <safe>  ');
+  assert.equal(selected.selectedOptions[0].textContent, 'Second renamed <safe>');
+  assert.equal(d.querySelector('#companySelect safe'), null);
+  selected.value = firstId; selected.dispatchEvent(new w.Event('change'));
+  assert.equal(selected.selectedOptions[0].textContent, 'First company');
+  d.getElementById('renameCompany').click(); submit('   ');
+  assert.ok(d.getElementById('modal').hasAttribute('open'));
+  assert.equal(selected.selectedOptions[0].textContent, 'First company');
+  d.getElementById('cancelModal').click();
+  d.getElementById('renameCompany').click();
+  selected.value = secondId; selected.dispatchEvent(new w.Event('change'));
+  submit('Wrong company');
+  assert.equal(selected.selectedOptions[0].textContent, 'Second renamed <safe>');
+  const saved = w.localStorage.getItem('context-gtm-brain-v1');
+  const reload = new JSDOM(html, {url: 'https://app.example/', runScripts: 'outside-only'});
+  t.after(() => reload.window.close());
+  reload.window.localStorage.setItem('context-gtm-brain-v1', saved);
+  reload.window.eval(fs.readFileSync('dist/app.js', 'utf8'));
+  assert.equal(reload.window.document.getElementById('companySelect').selectedOptions[0].textContent, 'Second renamed <safe>');
+});
+
 test('account startup never reads or overwrites unowned browser storage', t => {
   const html = fs.readFileSync('dist/index.html', 'utf8').replace(/<script[\s\S]*?<\/script>/g, '').replace(/<link[^>]*>/g, '');
   const dom = new JSDOM(html, {url: 'https://app.example/', runScripts: 'outside-only'});
