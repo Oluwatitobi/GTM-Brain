@@ -4,6 +4,35 @@ const fs = require('node:fs');
 const {JSDOM} = require('jsdom');
 const {browserTests, mockClient} = require('./auth.browser.cjs');
 
+test('layer form feeds the context form and a draft through normal tab clicks', t => {
+  const html = fs.readFileSync('dist/index.html', 'utf8').replace(/<script[\s\S]*?<\/script>/g, '').replace(/<link[^>]*>/g, '').replace('id="accountGate"', 'id="unusedGate"');
+  const dom = new JSDOM(html, {url: 'https://app.example/', runScripts: 'outside-only'});
+  t.after(() => dom.window.close());
+  const w = dom.window, d = w.document;
+  w.HTMLDialogElement.prototype.close = function () { this.removeAttribute('open'); };
+  w.HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', ''); };
+  w.HTMLElement.prototype.scrollIntoView = function () {};
+  w.eval(fs.readFileSync('dist/app.js', 'utf8')+'\n'+fs.readFileSync('dist/layers.js', 'utf8'));
+  const submit = () => d.getElementById('modalForm').dispatchEvent(new w.Event('submit', {bubbles: true, cancelable: true}));
+  d.querySelector('[data-view="layers"]').click();
+  d.querySelector('[data-action="layer-add"]').click();
+  d.querySelector('#modalForm [name="name"]').value='Analytics platform';
+  d.querySelector('#modalForm [name="summary"]').value='Understand product usage';
+  submit();
+  d.querySelector('[data-view="knowledge"]').click();
+  assert.match(d.querySelector('#offer').value,/Analytics platform/);
+  assert.match(d.querySelector('#offer').value,/Understand product usage/);
+  d.querySelector('[data-view="prospects"]').click();
+  d.querySelector('[data-action="add-prospect"]').click();
+  d.querySelector('#modalForm [name="name"]').value='Target company';
+  submit();
+  d.querySelector('[data-view="emails"]').click();
+  assert.equal(d.querySelector('#editor').hidden,false);
+  assert.match(d.querySelector('#body').value,/Analytics platform/);
+  assert.match(d.querySelector('#body').value,/Target company/);
+  assert.doesNotMatch(d.querySelector('#body').value,/From the context I have:/);
+});
+
 test('company names can be created, renamed independently, and restored after reload', t => {
   const html = fs.readFileSync('dist/index.html', 'utf8').replace(/<script[\s\S]*?<\/script>/g, '').replace(/<link[^>]*>/g, '').replace('id="accountGate"', 'id="unusedGate"');
   const dom = new JSDOM(html, {url: 'https://app.example/', runScripts: 'outside-only'});
