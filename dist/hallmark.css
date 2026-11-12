@@ -1,12 +1,12 @@
 /* Hallmark · shape: app screen · genre: modern-minimal · theme: brand · redesign: full
- * paper: #f7f7fb · accent: #6650d8 · display: Inter · body: Inter
+ * paper: #f6f7fb · accent: #1053f3 · display: DM Sans · body: DM Sans (visual match)
  * nav: kept workspace destinations · signature: company knowledge ledger · states: existing loading, empty, error, full
  * axes: light/grotesk-sans/cool · posture: restrained · copy: verbatim · v2.0.0 */
 /* Hallmark · pre-emit critique: P4 H4 E4 S4 R5 V3 · weakest: V, retained the familiar shell and replaced repetitive tiles with knowledge rows */
 /* Hallmark · dismissed F4 · button is neutral; nav button.active and .tabs button.active are selection states; button.primary is the single filled action recipe */
-@import url('./tokens.css?v=20261112-hallmark-1');
-@import url('./base.css?v=20261112-hallmark-1');
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+@import url('./tokens.css?v=20261112-reference-1');
+@import url('./base.css?v=20261112-reference-1');
+@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@300;400;500;600;700&display=swap');
 html,body{overflow-x:clip}
 button,input,textarea,select{font:inherit}
 button{display:inline-flex;align-items:center;justify-content:center;gap:var(--space-xs);min-height:44px;max-width:100%;padding:var(--space-xs) var(--space-md);border:1px solid var(--line);border-radius:var(--radius-input);background:var(--color-surface);color:var(--ink);font-size:var(--text-sm);font-weight:500;cursor:pointer;white-space:normal}
@@ -47,8 +47,8 @@ header{display:flex;align-items:center;flex-wrap:wrap;gap:var(--space-md);min-he
 #accountIdentity{font-size:var(--text-xs);max-width:240px;overflow-wrap:anywhere}
 .save-state{font-size:var(--text-xs);color:var(--color-success)}
 #content{width:100%;max-width:var(--container);padding:var(--space-xl) var(--gutter);margin-inline:auto}
-h1{font-size:var(--text-2xl);line-height:1.18;font-weight:600;letter-spacing:-.035em;max-width:28ch}
-h2{font-size:var(--text-lg);line-height:1.35;font-weight:600;letter-spacing:-.02em;max-width:none}
+h1{font-size:var(--text-2xl);line-height:1.18;font-weight:400;letter-spacing:-.035em;max-width:28ch}
+h2{font-size:var(--text-lg);line-height:1.35;font-weight:500;letter-spacing:-.02em;max-width:none}
 h3{font-size:var(--text-md);line-height:1.4;font-weight:600;letter-spacing:0}
 p{line-height:1.6}.muted,.small,.source{color:var(--muted)}.small,.source{font-size:var(--text-sm)}
 .source{overflow-wrap:anywhere;margin-top:var(--space-xs)}

@@ -1,6 +1,7 @@
 :root {
+ --color-lime: #bbfda9; --color-peach: #f6c4a4; --color-lavender: #7676f7; --color-lavender-soft: #e4e4ff;
  --ink: var(--color-ink); --muted: var(--color-muted); --line: var(--color-rule); --cream: var(--color-paper); --green: var(--color-accent); --violet: var(--color-accent);
- --color-surface: #ffffff; --color-accent-soft: #eeebfb; --color-accent-hover: #5540bd; --color-control-rule: #9694aa; --color-backdrop: #17172980; --color-transparent: transparent; --sidebar-width: 248px; --radius-input: 6px; --font-code: ui-monospace, Consolas, monospace;
+ --color-surface: #ffffff; --color-accent-soft: #eaf0ff; --color-accent-hover: #0642c9; --color-control-rule: #8c90a4; --color-backdrop: #07012780; --color-transparent: transparent; --sidebar-width: 248px; --radius-input: 6px; --font-code: ui-monospace, Consolas, monospace;
   --space-3xs: 2px; --space-2xs: 4px; --space-xs: 8px; --space-sm: 12px; --space-md: 16px; --space-lg: 24px; --space-xl: 40px; --space-2xl: 64px; --space-3xl: 96px; --space-4xl: 144px;
   --text-xs: 0.75rem; --text-sm: 0.875rem; --text-md: 1rem; --text-lg: 1.2rem; --text-xl: 1.44rem; --text-2xl: 1.728rem; --text-3xl: 2.074rem;
   --text-display-s: 1.44rem; --text-display: 1.728rem; --text-section: 1.2rem; --text-title: 1rem; --text-lead: 1rem;
@@ -9,11 +10,11 @@
   --color-error: oklch(52% 0.19 27); --color-success: oklch(50% 0.12 150);
   --container: 1360px; --gutter: 40px; --gap-columns: 32px; --section-gap-s: 120px; --section-gap: 144px; --section-gap-l: 176px;
   --z-base: 1; --z-raised: 10; --z-dropdown: 100; --z-sticky: 200; --z-sticky-nav: 300; --z-modal: 400; --z-toast: 500; --z-tooltip: 600;
-  --color-paper: #f7f7fb; --color-paper-2: #efeff6; --color-paper-3: #e5e4ee;
-  --color-ink: #292b3e; --color-ink-2: #4b4b61; --color-muted: #626275;
-  --color-rule: #dcdce7;
-  --color-accent: #6650d8; --color-accent-ink: #ffffff; --color-focus: #4430a1;
-  --font-display: Inter, ui-sans-serif, system-ui, sans-serif; --font-body: Inter, ui-sans-serif, system-ui, sans-serif; --font-outlier: var(--font-body);
+  --color-paper: #f6f7fb; --color-paper-2: #eef1f8; --color-paper-3: #e1e7f3;
+  --color-ink: #070127; --color-ink-2: #39364e; --color-muted: #5f6074;
+  --color-rule: #dce1ed;
+  --color-accent: #1053f3; --color-accent-ink: #ffffff; --color-focus: #093bb4;
+  --font-display: "DM Sans", ui-sans-serif, system-ui, sans-serif; --font-body: "DM Sans", ui-sans-serif, system-ui, sans-serif; --font-outlier: var(--font-body);
   --radius-card: 4px; --radius-pill: 999px; --rule-hair: 1px; --shadow-card: none;
   --tracking-display: -0.02em;
 }
