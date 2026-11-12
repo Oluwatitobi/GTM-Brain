@@ -125,7 +125,7 @@ Rules:
 - Competitors need special care because the company's own site rarely names them. Look in every source, especially "web" ones such as comparison, alternatives and review articles, for rival products or companies named as competitors, alternatives, "vs" comparisons or close category peers. Each competitor must be named in a source you cite. Say how the sources say it differs. Do not invent rivals from your own knowledge. If no source names a rival, leave competitors empty and add "No competitors were named in the sources" to gaps.
 - Produce at most ${MAX_ITEMS_PER_LAYER} items per layer. Leave a layer empty when the sources have nothing for it, and list what is missing in gaps.
 
-The context object holds the company's own context-library entries, written as plain prose a sales team can use. Give each field a text and the source_ids that support it, or an empty text and no source_ids when the sources do not support it. Keep each text under 1200 characters.
+The context list holds the company's own context-library entries, written as plain prose a sales team can use. Add one entry per field the sources support, with the field name, a text and the source_ids that support it, and leave out any field the sources do not support. Keep each text under 1200 characters.
 - offer: what is sold and the outcome it delivers for customers.
 - icp: industries, company sizes, buyer roles, needs and exclusions.
 - positioning: why customers choose it over the alternatives.
@@ -133,7 +133,7 @@ The context object holds the company's own context-library entries, written as p
 - voice: how the company's own copy sounds, including tone, vocabulary and what it avoids.
 - competitors: named alternatives and how the company differs.
 
-Layers:
+Layers (put every item in the single items list and set its layer to one of these names):
 - offerings: products, services and plans, what each is, and how it is positioned.
 - segments: industries, company sizes and geographies the company serves.
 - personas: buyer and user roles, with the pains, concerns and desired outcomes the sources attribute to them.
@@ -148,27 +148,30 @@ Layers:
 Structured fields: for each item you may add fields, a list of {key, value} pairs, using only these keys for its layer. Fill only what the sources support and leave the rest out.
 ${Object.entries(LAYER_FIELDS).map(([k, f]) => `- ${k}: ${f.join(', ')}${k === 'personas' ? ' (kind is "buyer" or "user")' : ''}`).join('\n')}`;
 
-const layerSchema = {
-  type: 'array',
-  items: {
-    type: 'object',
-    properties: {
-      name: { type: 'string' },
-      summary: { type: 'string' },
-      details: { type: 'string' },
-      confidence: { type: 'string', enum: ['high', 'medium', 'low'] },
-      fields: { type: 'array', items: { type: 'object', properties: { key: { type: 'string' }, value: { type: 'string' } }, required: ['key', 'value'], additionalProperties: false } },
-      source_ids: { type: 'array', items: { type: 'string' } },
-    },
-    required: ['name', 'summary', 'details', 'confidence', 'fields', 'source_ids'],
-    additionalProperties: false,
+/*
+ * Structured outputs are compiled into a grammar, and a schema that repeats a big object many times can exceed the limit ("The
+ * compiled grammar is too large"). So every layer item goes in ONE list with a layer name, and the context entries in one list
+ * with a field name, instead of ten layer arrays and six context objects. finalizeResearch groups them again.
+ */
+const itemSchema = {
+  type: 'object',
+  properties: {
+    layer: { type: 'string', enum: [...LAYER_KEYS] },
+    name: { type: 'string' },
+    summary: { type: 'string' },
+    details: { type: 'string' },
+    confidence: { type: 'string', enum: ['high', 'medium', 'low'] },
+    fields: { type: 'array', items: { type: 'object', properties: { key: { type: 'string' }, value: { type: 'string' } }, required: ['key', 'value'], additionalProperties: false } },
+    source_ids: { type: 'array', items: { type: 'string' } },
   },
+  required: ['layer', 'name', 'summary', 'details', 'confidence', 'fields', 'source_ids'],
+  additionalProperties: false,
 };
 
-const contextFieldSchema = {
+const contextEntrySchema = {
   type: 'object',
-  properties: { text: { type: 'string' }, source_ids: { type: 'array', items: { type: 'string' } } },
-  required: ['text', 'source_ids'],
+  properties: { field: { type: 'string', enum: [...CONTEXT_KEYS] }, text: { type: 'string' }, source_ids: { type: 'array', items: { type: 'string' } } },
+  required: ['field', 'text', 'source_ids'],
   additionalProperties: false,
 };
 
@@ -177,18 +180,31 @@ export const OUTPUT_SCHEMA = {
   type: 'object',
   properties: {
     company_summary: { type: 'string' },
-    context: {
-      type: 'object',
-      properties: Object.fromEntries(CONTEXT_KEYS.map(k => [k, contextFieldSchema])),
-      required: [...CONTEXT_KEYS],
-      additionalProperties: false,
-    },
-    ...Object.fromEntries(LAYER_KEYS.map(k => [k, layerSchema])),
+    items: { type: 'array', items: itemSchema },
+    context: { type: 'array', items: contextEntrySchema },
     gaps: { type: 'array', items: { type: 'string' } },
   },
-  required: ['company_summary', 'context', ...LAYER_KEYS, 'gaps'],
+  required: ['company_summary', 'items', 'context', 'gaps'],
   additionalProperties: false,
 };
+
+/** Accepts the model's flat answer (items and context lists) and the older shape (one array per layer, a context object). */
+export function normalizeRaw(raw: unknown): Record<string, unknown> {
+  const obj = isObj(raw) ? { ...raw } : {};
+  if (Array.isArray(obj.items)) {
+    for (const key of LAYER_KEYS) obj[key] = [];
+    for (const it of obj.items) {
+      if (isObj(it) && (LAYER_KEYS as readonly string[]).includes(str(it.layer))) (obj[str(it.layer)] as unknown[]).push(it);
+    }
+  }
+  if (Array.isArray(obj.context)) {
+    const ctx: Record<string, unknown> = {};
+    for (const e of obj.context) if (isObj(e) && (CONTEXT_KEYS as readonly string[]).includes(str(e.field)) && !(str(e.field) in ctx)) ctx[str(e.field)] = e;
+    obj.context = ctx;
+  }
+  return obj;
+}
+
 
 /** Page text can never close the wrapper tag or smuggle in a new source. */
 export function escapeSourceText(text: string): string {
@@ -302,7 +318,7 @@ export function finalizeResearch(raw: unknown, sources: Source[], now: string, n
 }
 function finalizeResearchInner(raw: unknown, sources: Source[], now: string, newId: () => string): ResearchResult {
   const byId = new Map(sources.map(s => [s.id, s]));
-  const obj = isObj(raw) ? raw : {};
+  const obj = normalizeRaw(raw);
   const layers = {} as Record<LayerKey, LayerItem[]>;
   let dropped = 0;
   for (const key of LAYER_KEYS) {

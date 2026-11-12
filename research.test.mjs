@@ -154,7 +154,7 @@ test('OUTPUT_SCHEMA only uses keywords structured outputs support', () => {
     if (s.items) walk(s.items, path + '[]');
   };
   walk(OUTPUT_SCHEMA, 'schema');
-  for (const k of LAYER_KEYS) assert.ok(OUTPUT_SCHEMA.properties[k], k);
+  assert.deepEqual([...OUTPUT_SCHEMA.properties.items.items.properties.layer.enum], [...LAYER_KEYS]);
 });
 
 test('researched items pass the app\'s own layer validation and render safely', () => {
@@ -207,12 +207,12 @@ test('context handling survives garbage and clips long text', () => {
   assert.deepEqual(CONTEXT_KEYS, ['offer', 'icp', 'positioning', 'proof', 'voice', 'competitors']);
 });
 
-test('OUTPUT_SCHEMA requires the context object with every field', () => {
-  assert.ok(OUTPUT_SCHEMA.required.includes('context'));
-  assert.deepEqual([...OUTPUT_SCHEMA.properties.context.required].sort(), [...CONTEXT_KEYS].sort());
-  for (const k of CONTEXT_KEYS) assert.deepEqual([...OUTPUT_SCHEMA.properties.context.properties[k].required].sort(), ['source_ids', 'text']);
+test('OUTPUT_SCHEMA takes layer items and context entries as two flat lists', () => {
+  assert.deepEqual([...OUTPUT_SCHEMA.required].sort(), ['company_summary', 'context', 'gaps', 'items']);
+  const entry = OUTPUT_SCHEMA.properties.context.items;
+  assert.deepEqual([...entry.required].sort(), ['field', 'source_ids', 'text']);
+  assert.deepEqual([...entry.properties.field.enum].sort(), [...CONTEXT_KEYS].sort());
 });
-
 test('searchQueries strips quotes and newlines from the company name', () => {
   const q = searchQueries('Ac"me\nCorp', 'acme.com');
   assert.equal(q.length, 3);
@@ -341,4 +341,56 @@ test('failures are described safely and specifically, and never echo what the up
   assert.match(d(new Error('Firecrawl /scrape returned 500')), /returned an error \(500\)/);
   for (const own of ['Could not read the company website.', 'Research ran out of time before the analysis step.', 'The research model declined this request.', 'The research answer was cut off. Try again.']) assert.equal(d(new Error(own)), own);
   for (const unknown of [new Error('upstream exploded: secret-internal-host:5432'), 'weird', null, undefined, {}]) assert.equal(d(unknown), '', String(unknown));
+});
+
+/* The model rejected the old schema ("The compiled grammar is too large"): ten copies of the item object, one per layer. */
+const complexity = (schema) => { let n = 0; const walk = (x) => { if (!x || typeof x !== 'object') return; if (x.type === 'object') { n += Object.keys(x.properties).length; Object.values(x.properties).forEach(walk); } if (x.items) walk(x.items); }; walk(schema); return n; };
+
+test('every output schema stays small enough for structured outputs to compile', async () => {
+  const agents = await import('./supabase/functions/brain-agents/lib.ts');
+  assert.ok(complexity(OUTPUT_SCHEMA) <= 24, 'research schema has ' + complexity(OUTPUT_SCHEMA) + ' properties (the rejected one had about 100)');
+  for (const [name, schema] of Object.entries(agents.SCHEMAS)) assert.ok(complexity(schema) <= 24, name + ' has ' + complexity(schema));
+  assert.deepEqual(Object.keys(OUTPUT_SCHEMA.properties).sort(), ['company_summary', 'context', 'gaps', 'items'], 'one list of items, not one array per layer');
+});
+
+test('finalizeResearch groups the flat answer back into layers and context fields', () => {
+  const flat = {
+    company_summary: 'A company.', gaps: [],
+    items: [
+      { ...item({ name: 'Pro plan' }), layer: 'offerings', fields: [{ key: 'pricing', value: 'From $10' }] },
+      { ...item({ name: 'FlowCo' }), layer: 'competitors' },
+      { ...item({ name: 'Acme' }), layer: 'proof' },
+      { ...item({ name: 'Nonsense layer' }), layer: 'bogus' },
+      { ...item({ name: 'No layer' }) },
+      'junk', null,
+      ...Array.from({ length: 7 }, (_, i) => ({ ...item({ name: 'Segment ' + i }), layer: 'segments' })),
+    ],
+    context: [
+      { field: 'offer', text: 'We sell workflow software.', source_ids: ['S1'] },
+      { field: 'offer', text: 'A second offer entry is ignored.', source_ids: ['S1'] },
+      { field: 'voice', text: 'Plain.', source_ids: ['S99'] },
+      { field: 'bogus', text: 'x', source_ids: ['S1'] }, 'junk',
+    ],
+  };
+  const r = finalizeResearch(flat, sources, NOW, newId);
+  assert.deepEqual(r.layers.offerings.map(i => i.name), ['Pro plan']);
+  assert.deepEqual(r.layers.offerings[0].fields, { pricing: 'From $10' });
+  assert.deepEqual(r.layers.competitors.map(i => i.name), ['FlowCo']);
+  assert.equal(r.layers.proof[0].origin, 'research');
+  assert.equal(r.layers.segments.length, MAX_ITEMS_PER_LAYER, 'still capped per layer');
+  assert.ok(LAYER_KEYS.every(k => Array.isArray(r.layers[k])));
+  assert.equal(r.context.offer.text, 'We sell workflow software.');
+  assert.ok(!r.context.voice, 'a context entry citing no real source is dropped');
+  assert.deepEqual(Object.keys(r.context), ['offer']);
+  assert.ok(r.dropped >= 1);
+  // the older per-layer shape is still understood
+  assert.equal(finalizeResearch(raw({ proof: [item({ name: 'Old shape' })], context: { offer: { text: 'T', source_ids: ['S1'] } } }), sources, NOW, newId).layers.proof[0].name, 'Old shape');
+  // garbage never throws
+  for (const g of [null, undefined, 5, 'x', [], { items: 'no', context: 'no' }]) assert.doesNotThrow(() => finalizeResearch(g, sources, NOW, newId));
+});
+
+test('the prompt describes the flat answer', () => {
+  assert.match(SYSTEM_PROMPT, /single items list/);
+  assert.match(SYSTEM_PROMPT, /context list/);
+  assert.ok(!/The context object/.test(SYSTEM_PROMPT));
 });
