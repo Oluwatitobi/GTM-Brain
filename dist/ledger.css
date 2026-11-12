@@ -1,0 +1,41 @@
+/* Hallmark · shape: app screen · genre: modern-minimal · theme: brand · redesign: full · copy: verbatim
+ * nav: kept workspace shell · signature: company knowledge ledger · v2.0.0 */
+/* Hallmark · pre-emit critique: P4 H4 E4 S4 R5 V4 · weakest: H, prioritised editable knowledge and flattened the supporting map */
+.library-summary{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:var(--space-xl);margin-bottom:var(--space-lg);padding-bottom:var(--space-lg);border-bottom:1px solid var(--line)}
+.company-summary{display:flex;align-items:flex-start;gap:var(--space-md);min-width:0;padding:var(--space-xs) 0;background:var(--color-transparent)}
+.company-monogram{display:grid;place-items:center;flex-shrink:0;width:48px;height:48px;border:1px solid var(--line);border-radius:var(--radius-input);font-size:var(--text-xl);font-weight:600;color:var(--color-accent);background:var(--color-surface)}
+.company-description{min-width:0}.company-description h2{font-size:var(--text-xl);margin:var(--space-xs) 0 var(--space-sm)}
+.company-description>p{font-size:var(--text-sm);color:var(--muted);overflow-wrap:anywhere}
+.summary-chips{display:flex;flex-wrap:wrap;gap:var(--space-md);margin-top:var(--space-md)}
+.summary-chips>span{display:inline-flex;align-items:center;gap:var(--space-xs);font-size:var(--text-xs);color:var(--muted);font-variant-numeric:tabular-nums}
+.summary-chips .ui-icon{width:16px;height:16px}
+.context-map{min-width:0;padding:var(--space-xs) 0}
+.map-label{display:flex;flex-wrap:wrap;justify-content:space-between;gap:var(--space-xs);font-size:var(--text-xs);color:var(--muted);letter-spacing:0}
+.map-label>span{font-size:var(--text-xs)}.map-branches{margin-top:var(--space-md)}
+.map-root{display:flex;align-items:center;gap:var(--space-xs);font-size:var(--text-sm);font-weight:600;overflow-wrap:anywhere}
+.map-root .ui-icon{color:var(--color-accent)}.map-nodes{display:flex;flex-wrap:wrap;gap:var(--space-xs);margin-top:var(--space-sm)}
+.map-node{font-size:var(--text-xs);line-height:1.5;padding:var(--space-2xs) var(--space-xs);color:var(--muted);border:1px solid var(--line);border-radius:var(--radius-input)}
+.map-node.complete{color:var(--color-accent);border-color:var(--color-accent);background:var(--color-accent-soft)}
+.library-progress{display:flex;align-items:center;flex-wrap:wrap;gap:var(--space-md);padding:var(--space-md) var(--space-lg);margin-bottom:var(--space-xl);background:var(--color-paper-2);border-radius:var(--radius-input)}
+.progress-symbol{display:flex;color:var(--color-accent)}.library-progress h2{font-size:var(--text-md);margin-bottom:var(--space-2xs)}
+.library-progress p{font-size:var(--text-xs);color:var(--muted)}.library-progress .pill{margin-left:var(--space-xs);background:var(--color-surface)}
+.progress-summary{margin-left:auto;width:170px;max-width:100%;font-size:var(--text-xs);color:var(--muted);font-variant-numeric:tabular-nums}
+.section-heading{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:var(--space-md);margin-bottom:var(--space-md)}
+.section-heading h2{font-size:var(--text-lg)}.section-heading p{font-size:var(--text-sm);color:var(--muted);margin-top:var(--space-2xs)}
+.section-count{font-size:var(--text-xs);color:var(--muted);font-weight:400;margin-left:var(--space-xs)}
+.context-cards{display:flex;flex-direction:column;border-block:1px solid var(--line)}
+.context-card{display:grid;grid-template-columns:140px minmax(0,1fr) 120px;align-items:center;text-align:left;gap:var(--space-lg);width:100%;padding:var(--space-lg) 0;background:var(--color-transparent);border:0;border-bottom:1px solid var(--line);border-radius:0;min-height:0}
+.context-card:last-child{border-bottom:0}.context-card:hover{background:var(--color-paper-2)}.context-card:focus-visible{outline-offset:-3px}
+.context-card-top{display:flex;align-items:center;gap:var(--space-sm);padding-left:var(--space-md)}
+.category-icon{display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;color:var(--muted)}
+.context-state{font-size:var(--text-xs);color:var(--muted)}.context-state.is-added{color:var(--color-success)}
+.context-card-content{display:flex;flex-direction:column;min-width:0;gap:var(--space-2xs)}
+.context-card-content>strong{font-size:var(--text-md);font-weight:600;color:var(--ink)}.category-subtitle{font-size:var(--text-xs);color:var(--muted)}
+.category-copy{font-size:var(--text-sm);font-weight:400;line-height:1.6;color:var(--muted);overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:clip;margin-top:var(--space-2xs)}
+.context-card-bottom{display:flex;align-items:center;justify-content:flex-end;gap:var(--space-xs);font-size:var(--text-xs);color:var(--color-accent);padding-right:var(--space-md)}
+.context-card-bottom .ui-icon{width:16px;height:16px}
+.workspace-bottom{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:var(--space-xl);margin-top:var(--space-xl)}
+.recent-panel{min-width:0}.next-step{margin:0;padding:var(--space-lg)}.next-step>.category-icon{margin-bottom:var(--space-sm)}
+.next-step h2{font-size:var(--text-md)}.next-step button{margin-top:var(--space-md)}
+@media(max-width:1200px){.library-summary{grid-template-columns:minmax(0,1fr);gap:var(--space-lg)}.context-card{grid-template-columns:110px minmax(0,1fr);gap:var(--space-md)}.context-card-bottom{grid-column:2;justify-content:flex-start;padding:0}.workspace-bottom{gap:var(--space-lg)}}
+@media(max-width:650px){.library-summary{gap:var(--space-lg)}.company-summary{gap:var(--space-sm)}.company-monogram{width:40px;height:40px}.company-description h2{font-size:var(--text-lg)}.library-progress{padding:var(--space-md);gap:var(--space-sm)}.progress-summary{width:100%;margin-left:0}.section-count{display:block;margin:var(--space-2xs) 0 0}.section-heading>.text-button{padding-left:0}.context-card{grid-template-columns:minmax(0,1fr);padding:var(--space-md);gap:var(--space-sm)}.context-card-top{padding:0}.context-card-bottom{grid-column:auto;padding:0;justify-content:flex-start}.context-card-content>strong{font-size:var(--text-md)}.category-copy{font-size:var(--text-sm)}.workspace-bottom{grid-template-columns:minmax(0,1fr)}.library-progress .pill{display:inline-block;margin-left:0}}
