@@ -1,5 +1,6 @@
 // Supabase Edge Function: grounded agents that use the signed-in user's own brain.
 //   POST { action: "qualify_company" | "sequence" | "call_prep", prospectId, company?, tone?, goal?, emails?, sender?, research? }
+//   POST { action: "analyze_transcript", transcript, label?, company? }   (proposes brain updates, each backed by a verified quote)
 //   POST { action: "generate_icp_cell", segmentId, personaId, offeringIds?, goal?, company? }   (messaging for one persona in one segment)
 // The caller signs in with their normal Supabase session. The function reads THAT user's saved brain on the server
 // (read_active_brain_for_mcp), so it never trusts brain content sent from the browser, then asks Claude for a structured
@@ -67,8 +68,8 @@ Deno.serve(async (req) => {
     const brain = await admin.rpc('read_active_brain_for_mcp', { p_user: userId });
     if (brain.error) throw new Error('brain read failed: ' + brain.error.message);
     const company = pickCompany(brain.data, request.company);
-    const isCell = request.action === 'generate_icp_cell';
-    const prospect = isCell ? null : pickProspect(company, request.prospectId);
+    const isCell = request.action === 'generate_icp_cell', isTranscript = request.action === 'analyze_transcript';
+    const prospect = isCell || isTranscript ? null : pickProspect(company, request.prospectId);
     const inputs = isCell ? cellInputs(company, request.segmentId, request.personaId, request.offeringIds) : null;
 
     const limit = Math.max(1, Number(Deno.env.get('AGENT_DAILY_LIMIT') ?? 40) || 40);
@@ -89,12 +90,12 @@ Deno.serve(async (req) => {
       max_tokens: 8000,
       system: SYSTEM_PROMPTS[request.action],
       messages: [{ role: 'user', content: buildUserPrompt(request, ctx, prospect, site, inputs ? focusText(request, inputs) : '') }],
-      output_config: { effort: request.action === 'sequence' || isCell ? 'medium' : 'low', format: { type: 'json_schema', schema: SCHEMAS[request.action] as Record<string, unknown> } },
+      output_config: { effort: request.action === 'sequence' || isCell || isTranscript ? 'medium' : 'low', format: { type: 'json_schema', schema: SCHEMAS[request.action] as Record<string, unknown> } },
     });
     if (response.stop_reason === 'refusal') throw new Error('The model declined this request.');
     if (response.stop_reason === 'max_tokens') throw new Error('The answer was cut off. Try again.');
     const text = response.content.map(b => (b.type === 'text' ? b.text : '')).join('');
-    const result = finalize(request.action, parseModelJson(text), ctx, request, ctx.text + '\n' + (prospect ? prospectText(prospect) : '') + '\n' + site);
+    const result = finalize(request.action, parseModelJson(text), ctx, request, ctx.text + '\n' + (prospect ? prospectText(prospect) : '') + '\n' + site, company);
 
     await admin.from('agent_runs').update({ status: 'succeeded', finished_at: new Date().toISOString() }).eq('id', runId);
     return json(200, {
