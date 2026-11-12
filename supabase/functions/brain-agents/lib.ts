@@ -2,7 +2,7 @@
 // a call, using the signed-in user's own brain. No network, no Deno APIs, no imports, so it can be unit tested in Node
 // (see agents.test.mjs). Every claim must cite brain items that exist; anything else is dropped, not repaired.
 
-export const ACTIONS = ['qualify_company', 'sequence', 'call_prep'] as const;
+export const ACTIONS = ['qualify_company', 'sequence', 'call_prep', 'generate_icp_cell'] as const;
 export type Action = typeof ACTIONS[number];
 export const LAYER_KEYS = ['offerings', 'segments', 'personas', 'usecases', 'objections', 'competitors', 'alternatives', 'proof', 'references', 'triggers'] as const;
 export const CONTEXT_KEYS = ['offer', 'icp', 'positioning', 'proof', 'voice', 'competitors'] as const;
@@ -23,19 +23,29 @@ const strList = (v: unknown, max: number, len: number): string[] => arr(v).filte
 
 /* ---------- Request ---------- */
 
-export interface AgentRequest { action: Action; company: string; prospectId: string; tone: string; goal: string; emails: number; sender: string; research: boolean }
+export interface AgentRequest { action: Action; company: string; prospectId: string; tone: string; goal: string; emails: number; sender: string; research: boolean; segmentId: string; personaId: string; offeringIds: string[] }
+export const MAX_CELL_OFFERINGS = 3;
 
 export function parseRequest(body: unknown): AgentRequest {
   if (!isObj(body)) throw new InputError('Send a JSON body.');
   const action = str(body.action) as Action;
   if (!(ACTIONS as readonly string[]).includes(action)) throw new InputError('Unknown action.');
-  const prospectId = str(body.prospectId).trim();
-  if (!prospectId || prospectId.length > 100) throw new InputError('Choose a prospect.');
+  const id = (v: unknown, what: string, required: boolean): string => {
+    const x = str(v).trim();
+    if ((required && !x) || x.length > 100) throw new InputError(`Choose ${what}.`);
+    return x;
+  }
+  const isCell = action === 'generate_icp_cell';
+  const prospectId = id(body.prospectId, 'a prospect', !isCell);
+  const segmentId = id(body.segmentId, 'a segment', isCell), personaId = id(body.personaId, 'a persona', isCell);
+  const rawOfferings = body.offeringIds === undefined ? [] : body.offeringIds;
+  if (!Array.isArray(rawOfferings) || rawOfferings.length > MAX_CELL_OFFERINGS || rawOfferings.some(x => typeof x !== 'string' || !x.trim() || x.length > 100)) throw new InputError(`Choose up to ${MAX_CELL_OFFERINGS} offerings.`);
+  const offeringIds = [...new Set((rawOfferings as string[]).map(x => x.trim()))];
   const emails = body.emails === undefined ? 3 : body.emails;
   if (typeof emails !== 'number' || !Number.isInteger(emails) || emails < 1 || emails > 4) throw new InputError('A sequence has 1 to 4 emails.');
   const tone = str(body.tone).trim();
   if (tone && !(TONES as readonly string[]).includes(tone)) throw new InputError('Tone must be Conversational, Direct or Warm.');
-  return { action, company: clip(str(body.company).trim(), 120), prospectId, tone: tone || 'Conversational', goal: clip(str(body.goal).trim(), 300), emails, sender: clip(str(body.sender).trim(), 80), research: body.research !== false };
+  return { action, company: clip(str(body.company).trim(), 120), prospectId, tone: tone || 'Conversational', goal: clip(str(body.goal).trim(), 300), emails, sender: clip(str(body.sender).trim(), 80), research: body.research !== false, segmentId, personaId, offeringIds };
 }
 
 /** Same rules as research-company's normalizeDomain (a test keeps them in step). Returns the origin or throws. */
@@ -81,13 +91,17 @@ export interface BrainContext { text: string; refs: Map<string, Ref> }
 const fieldsOf = (i: Obj): [string, string][] => Object.entries(isObj(i.fields) ? i.fields : {}).filter(([, v]) => typeof v === 'string' && v.trim()).slice(0, 8).map(([k, v]) => [clip(k, 30), clip(v as string, 400)]);
 
 /** A compact, tagged view of the company's active brain. Each item is tagged [layer:id] so answers can cite it. */
-export function buildBrainContext(company: Obj): BrainContext {
+export function buildBrainContext(company: Obj, pinned: string[] = []): BrainContext {
   const refs = new Map<string, Ref>();
   const out: string[] = [`# Company: ${clip(str(company.name), 120)}${str(company.website) ? ` (${clip(str(company.website), 200)})` : ''}`, ''];
   const ctx = CONTEXT_KEYS.filter(k => str(company[k]).trim());
   if (ctx.length) { out.push('## Company context'); for (const k of ctx) out.push(`${CONTEXT_LABELS[k]}: ${clip(str(company[k]).trim(), 1500)}`); out.push(''); }
   const layers = isObj(company.layers) ? company.layers : {};
-  const active = (k: string) => arr(layers[k]).filter(isObj).filter(i => i.active !== false && str(i.id) && str(i.name)).slice(0, 12);
+  const active = (k: string) => {
+    const all = arr(layers[k]).filter(isObj).filter(i => i.active !== false && str(i.id) && str(i.name));
+    const head = all.slice(0, 12);
+    return head.concat(all.slice(12).filter(i => pinned.includes(k + ':' + str(i.id))).slice(0, 6)); // the items a task is about are never cut
+  };
   const byKey = new Map<string, Obj>();
   for (const k of LAYER_KEYS) for (const i of active(k)) byKey.set(k + ':' + str(i.id), i);
   const linksFor = (k: string, i: Obj): string[] => {
@@ -119,13 +133,53 @@ export function buildBrainContext(company: Obj): BrainContext {
   return { text: clip(out.join('\n'), MAX_CONTEXT_CHARS), refs };
 }
 
+/* ---------- Change detection for motion cells ---------- */
+
+/** 53-bit string hash (cyrb53). dist/motions.js has the same function; a test keeps them identical. */
+export function hashText(text: string): string {
+  let h1 = 0xdeadbeef, h2 = 0x41c6ce57;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text.charCodeAt(i);
+    h1 = Math.imul(h1 ^ ch, 2654435761); h2 = Math.imul(h2 ^ ch, 1597334677);
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(16).padStart(14, '0');
+}
+/** What makes a brain item "changed" for a cell built from it. Sources, timestamps and links are deliberately excluded. */
+export function itemHash(i: Obj): string {
+  const fields = Object.entries(isObj(i.fields) ? i.fields : {}).filter(([, v]) => typeof v === 'string' && v.trim()).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  return hashText(JSON.stringify([str(i.name), str(i.summary), str(i.details), str(i.confidence), i.active !== false, fields]));
+}
+export interface CellInput { layer: string; id: string; name: string; hash: string }
+export const MAX_CELL_LINKED = 24;
+
+/** The items a persona x segment cell is built from: the chosen items plus whatever is linked to them (either direction). */
+export function cellInputs(company: Obj, segmentId: string, personaId: string, offeringIds: string[]): { roots: CellInput[]; linked: CellInput[] } {
+  const layers = isObj(company.layers) ? company.layers : {};
+  const active = new Map<string, Obj>();
+  for (const k of LAYER_KEYS) for (const i of arr(layers[k]).filter(isObj)) if (i.active !== false && str(i.id) && str(i.name)) active.set(k + ':' + str(i.id), i);
+  const toInput = (key: string): CellInput => { const i = active.get(key)!; const [layer] = key.split(':'); return { layer, id: str(i.id), name: clip(str(i.name), 160), hash: itemHash(i) }; };
+  const need = (key: string, what: string) => { if (!active.has(key)) throw new InputError(`That ${what} was not found in your saved brain, or it is switched off. Wait for it to finish syncing and try again.`); return key; };
+  const rootKeys = [need('segments:' + segmentId, 'segment'), need('personas:' + personaId, 'persona'), ...offeringIds.map(o => need('offerings:' + o, 'offering'))];
+  const linkedKeys = new Set<string>();
+  for (const [key, x] of active) {
+    if (rootKeys.includes(key)) continue;
+    const [layer] = key.split(':');
+    const outgoing = arr(x.links).filter(isObj).some(l => rootKeys.includes(str(l.layer) + ':' + str(l.id)));
+    const incoming = rootKeys.some(rk => arr(active.get(rk)!.links).filter(isObj).some(l => l.layer === layer && l.id === x.id));
+    if (outgoing || incoming) linkedKeys.add(key);
+  }
+  return { roots: rootKeys.map(toInput), linked: [...linkedKeys].slice(0, MAX_CELL_LINKED).map(toInput) };
+}
+
 export function prospectText(p: Obj): string {
   return [`Name: ${clip(str(p.name), 200)}`, str(p.contact) && `Contact: ${clip(str(p.contact), 200)}`, str(p.role) && `Role: ${clip(str(p.role), 200)}`, str(p.website) && `Website: ${clip(str(p.website), 300)}`, str(p.status) && `Stage: ${str(p.status)}`, str(p.notes) && `Notes: ${clip(str(p.notes), 3000)}`, str(p.opportunity) && `Opportunity: ${clip(str(p.opportunity), 1500)}`].filter(Boolean).join('\n');
 }
 
 /** Page text can never close or forge a wrapper tag. */
 export function escapeTagged(text: string): string {
-  return text.replace(/\u0000/g, '').replace(/<\s*\/?\s*(brain|prospect|website_text)\b/gi, m => m.replace('<', '‹'));
+  return text.replace(/\u0000/g, '').replace(/<\s*\/?\s*(brain|prospect|website_text|focus)\b/gi, m => m.replace('<', '‹'));
 }
 
 /* ---------- Prompts and schemas ---------- */
@@ -154,6 +208,17 @@ Task: write an outbound email sequence for this prospect. Follow the company's b
 - Use proof points or reference customers only if they appear in <brain>. Do not quote figures that are not in <brain> or <prospect>.
 - End with a low-pressure next step. Sign with the sender name if one is given.
 - notes: one or two sentences on the strategy. missing_info: facts that would make the emails stronger.`,
+  generate_icp_cell: `${PREAMBLE}
+
+Task: write the messaging cell for ONE persona inside ONE segment, for the offerings and goal given in <focus>. Items linked to the persona, segment or offerings in <brain> are the most relevant evidence.
+- angle: one sentence that frames why this persona in this segment should care.
+- pains: this persona's most important problems in this segment, each with refs.
+- value_props: how the offerings address those pains, each with refs. Do not claim a capability the brain does not describe.
+- proof: proof points or reference customers that fit this segment and persona, only if they exist in <brain>.
+- objections: objections this persona is likely to raise, with a response drawn from the brain's objections, competitors and proof.
+- openers: up to 3 short opening lines for outreach, written to this persona.
+- discovery_questions: up to 4 questions worth asking.
+- missing_info: facts that would make this cell stronger.`,
   call_prep: `${PREAMBLE}
 
 Task: prepare the rep for a call with this prospect.
@@ -167,7 +232,13 @@ Task: prepare the rep for a call with this prospect.
 
 const refsSchema = { type: 'array', items: { type: 'string' } };
 const obj = (properties: Record<string, unknown>) => ({ type: 'object', properties, required: Object.keys(properties), additionalProperties: false });
+const pointList = () => ({ type: 'array', items: obj({ point: { type: 'string' }, refs: refsSchema }) });
 export const SCHEMAS: Record<Action, unknown> = {
+  generate_icp_cell: obj({
+    angle: { type: 'string' }, pains: pointList(), value_props: pointList(), proof: pointList(),
+    objections: { type: 'array', items: obj({ objection: { type: 'string' }, response: { type: 'string' }, refs: refsSchema }) },
+    openers: { type: 'array', items: { type: 'string' } }, discovery_questions: { type: 'array', items: { type: 'string' } }, missing_info: { type: 'array', items: { type: 'string' } },
+  }),
   qualify_company: obj({
     fit: { type: 'string', enum: ['strong', 'moderate', 'weak', 'unknown'] }, summary: { type: 'string' },
     reasons: { type: 'array', items: obj({ point: { type: 'string' }, evidence: { type: 'string' }, refs: refsSchema }) },
@@ -188,7 +259,15 @@ export const SCHEMAS: Record<Action, unknown> = {
   }),
 };
 
-export function buildUserPrompt(req: AgentRequest, ctx: BrainContext, prospect: Obj, siteText: string): string {
+export function focusText(req: AgentRequest, inputs: { roots: CellInput[] }): string {
+  const label = (x: CellInput) => `[${x.layer}:${x.id}] ${x.name}`;
+  const [seg, per, ...off] = inputs.roots;
+  return [`Segment: ${label(seg)}`, `Persona: ${label(per)}`, off.length ? `Offerings: ${off.map(label).join('; ')}` : 'Offerings: all offerings in the brain that fit', req.goal ? `Goal of this motion: ${req.goal}` : ''].filter(Boolean).join('\n');
+}
+
+export function buildUserPrompt(req: AgentRequest, ctx: BrainContext, prospect: Obj | null, siteText: string, focus = ''): string {
+  if (req.action === 'generate_icp_cell') return `<brain>\n${escapeTagged(ctx.text)}\n</brain>\n\n<focus>\n${escapeTagged(focus)}\n</focus>\n\nWrite the messaging cell for this persona and segment.`;
+  if (!prospect) throw new InputError('Choose a prospect.');
   const task = req.action === 'sequence'
     ? `Write ${req.emails} email${req.emails === 1 ? '' : 's'}. Tone: ${req.tone}.${req.goal ? ` Goal of the sequence: ${req.goal}.` : ''}${req.sender ? ` Sender name: ${req.sender}.` : ''}`
     : req.action === 'qualify_company' ? 'Qualify this prospect.' : 'Prepare the call.';
@@ -246,6 +325,17 @@ export function finalize(action: Action, raw: unknown, ctx: BrainContext, req: A
       return { subject: clip(str(e.subject).trim(), 120), body, angle: clip(str(e.angle), 200), refs: checkRefs(e.refs, ctx.refs, dropped), ungrounded_figures: ungroundedFigures(body, sourceText) };
     }).filter(e => e.subject && e.body).slice(0, req.emails);
     return { emails, notes: clip(str(o.notes), 600), missing_info: strList(o.missing_info, 8, 200), warnings: emails.flatMap((e, i) => e.ungrounded_figures.length ? [`Email ${i + 1} mentions ${e.ungrounded_figures.join(', ')}, which is not in your brain or the prospect details. Check it before sending.`] : []), dropped_refs: dropped.n };
+  }
+  if (action === 'generate_icp_cell') {
+    const points = (v: unknown, max: number) => arr(v).filter(isObj).slice(0, max).map(x => ({ point: clip(str(x.point), 400), refs: checkRefs(x.refs, ctx.refs, dropped) })).filter(x => x.point);
+    const content = {
+      angle: clip(str(o.angle), 400), pains: points(o.pains, 6), value_props: points(o.value_props, 6), proof: points(o.proof, 5),
+      objections: arr(o.objections).filter(isObj).slice(0, 5).map(x => ({ objection: clip(str(x.objection), 300), response: clip(str(x.response), 500), refs: checkRefs(x.refs, ctx.refs, dropped) })).filter(x => x.objection),
+      openers: strList(o.openers, 3, 300), discovery_questions: strList(o.discovery_questions, 4, 300), missing_info: strList(o.missing_info, 6, 200),
+    };
+    const written = [content.angle, ...content.pains.map(x => x.point), ...content.value_props.map(x => x.point), ...content.proof.map(x => x.point), ...content.objections.map(x => x.response), ...content.openers].join('\n');
+    const figures = ungroundedFigures(written, sourceText);
+    return { ...content, ungrounded_figures: figures, warnings: figures.length ? [`This cell mentions ${figures.join(', ')}, which is not in your brain. Check it before using it.`] : [], dropped_refs: dropped.n };
   }
   const section = <T,>(v: unknown, f: (x: Obj) => T | null, max: number): T[] => arr(v).filter(isObj).slice(0, max).map(f).filter((x): x is T => x !== null);
   return {

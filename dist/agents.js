@@ -25,25 +25,32 @@ const refsOf=list=>(Array.isArray(list)?list:[]).filter(r=>r&&SPECS[r.layer]&&ty
 const chips=list=>{const r=refsOf(list);return r.length?`<p class="source link-chips">Based on: ${r.map(x=>`<span class="pill">${esc(SPECS[x.layer].single)}: ${esc(x.name)}</span>`).join(' ')}</p>`:''};
 const lines=(title,items)=>Array.isArray(items)&&items.length?`<p class="small layer-field"><b>${esc(title)}</b></p><ul class="agent-list">${items.map(x=>`<li>${esc(x)}</li>`).join('')}</ul>`:'';
 
+/** One request to the brain-agents function with the signed-in session. Returns the parsed answer or throws a readable error. */
+async function callAgent(body){
+  const account=globalThis.GTM_ACCOUNT,token=account&&await account.accessToken(),base=account&&account.projectUrl();
+  if(!token||!base)throw new Error('Sign in to use agents.');
+  const res=await fetch(base.replace(/\/+$/,'')+'/functions/v1/brain-agents',{method:'POST',headers:{'Authorization':'Bearer '+token,'apikey':(globalThis.GTM_AUTH_CONFIG&&globalThis.GTM_AUTH_CONFIG.key)||'','Content-Type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(TIMEOUT_MS)});
+  let data=null;try{data=await res.json()}catch{}
+  if(!res.ok)throw new Error(friendly(res.status,data));
+  if(!data||data.ok!==true||!data.result||typeof data.result!=='object')throw new Error('The agent returned an unexpected answer.');
+  return data;
+}
+const readable=e=>e&&e.name==='TimeoutError'?'The agent took too long. Please try again.':(e&&e.message)||'The agent failed.';
+
 async function run(action){
   if(state&&state.status==='running')return;
   const c=current(),ref=db,p=c.prospects.find(x=>x.id===choice.prospectId);
   if(!p)return toast('Choose a prospect first.');
   state={status:'running',action,prospectId:p.id,prospectName:p.name,dbRef:ref};redraw();
   try{
-    const account=globalThis.GTM_ACCOUNT,token=account&&await account.accessToken(),base=account&&account.projectUrl();
-    if(!token||!base)throw new Error('Sign in to use agents.');
     const body={action,prospectId:p.id,company:c.id,research:!!choice.research};
     if(action==='sequence')Object.assign(body,{emails:Math.min(4,Math.max(1,Number(choice.emails)||3)),tone:TONES.includes(choice.tone)?choice.tone:'Conversational',goal:clip(choice.goal,300),sender:clip(choice.sender,80)});
-    const res=await fetch(base.replace(/\/+$/,'')+'/functions/v1/brain-agents',{method:'POST',headers:{'Authorization':'Bearer '+token,'apikey':(globalThis.GTM_AUTH_CONFIG&&globalThis.GTM_AUTH_CONFIG.key)||'','Content-Type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(TIMEOUT_MS)});
-    let data=null;try{data=await res.json()}catch{}
-    if(!res.ok)throw new Error(friendly(res.status,data));
-    if(!data||data.ok!==true||!data.result||typeof data.result!=='object')throw new Error('The agent returned an unexpected answer.');
+    const data=await callAgent(body);
     if(db!==ref){state=null;redraw();return toast('The workspace changed while the agent was working, so the answer was discarded.')}
     state={status:'done',action,prospectId:p.id,prospectName:p.name,dbRef:ref,result:data.result,usedWebsite:!!data.used_website};
   }catch(e){
     if(db!==ref){state=null;redraw();return}
-    state={status:'error',action,prospectId:p.id,prospectName:p.name,message:e&&e.name==='TimeoutError'?'The agent took too long. Please try again.':(e&&e.message)||'The agent failed.'};
+    state={status:'error',action,prospectId:p.id,prospectName:p.name,message:readable(e)};
   }
   redraw();
 }
@@ -122,5 +129,5 @@ document.addEventListener('change',e=>{
   if(t==='research')choice.research=!!el.checked;else if(t in choice)choice[t]=el.value;
 });
 document.addEventListener('input',e=>{const t=e.target&&e.target.dataset&&e.target.dataset.agent;if(t==='goal'||t==='sender')choice[t]=e.target.value});
-globalThis.AgentsUI={run,get state(){return state},choice,html};
+globalThis.AgentsUI={run,get state(){return state},choice,html,callAgent,readable,refsOf,chips};
 })();

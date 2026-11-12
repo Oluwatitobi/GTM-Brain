@@ -1,5 +1,6 @@
 // Supabase Edge Function: grounded agents that use the signed-in user's own brain.
 //   POST { action: "qualify_company" | "sequence" | "call_prep", prospectId, company?, tone?, goal?, emails?, sender?, research? }
+//   POST { action: "generate_icp_cell", segmentId, personaId, offeringIds?, goal?, company? }   (messaging for one persona in one segment)
 // The caller signs in with their normal Supabase session. The function reads THAT user's saved brain on the server
 // (read_active_brain_for_mcp), so it never trusts brain content sent from the browser, then asks Claude for a structured
 // answer and keeps only claims that cite items that really exist in the brain.
@@ -9,7 +10,7 @@
 import Anthropic from 'npm:@anthropic-ai/sdk@1.6.0';
 import { createClient } from 'npm:@supabase/supabase-js@2.119.0';
 import {
-  InputError, MAX_SITE_CHARS, SCHEMAS, SYSTEM_PROMPTS, buildBrainContext, buildUserPrompt, clip, finalize, normalizeDomain,
+  InputError, MAX_SITE_CHARS, SCHEMAS, SYSTEM_PROMPTS, buildBrainContext, buildUserPrompt, cellInputs, clip, finalize, focusText, normalizeDomain,
   parseModelJson, parseRequest, pickCompany, pickProspect, prospectText,
 } from './lib.ts';
 
@@ -66,7 +67,9 @@ Deno.serve(async (req) => {
     const brain = await admin.rpc('read_active_brain_for_mcp', { p_user: userId });
     if (brain.error) throw new Error('brain read failed: ' + brain.error.message);
     const company = pickCompany(brain.data, request.company);
-    const prospect = pickProspect(company, request.prospectId);
+    const isCell = request.action === 'generate_icp_cell';
+    const prospect = isCell ? null : pickProspect(company, request.prospectId);
+    const inputs = isCell ? cellInputs(company, request.segmentId, request.personaId, request.offeringIds) : null;
 
     const limit = Math.max(1, Number(Deno.env.get('AGENT_DAILY_LIMIT') ?? 40) || 40);
     const claim = await admin.rpc('claim_agent_run', { p_user: userId, p_action: request.action, p_limit: limit });
@@ -75,8 +78,8 @@ Deno.serve(async (req) => {
     runId = claim.data as string;
 
     const firecrawlKey = Deno.env.get('FIRECRAWL_API_KEY');
-    const site = request.research && firecrawlKey && typeof prospect.website === 'string' && prospect.website.trim() ? await readWebsite(prospect.website, firecrawlKey) : '';
-    const ctx = buildBrainContext(company);
+    const site = prospect && request.research && firecrawlKey && typeof prospect.website === 'string' && prospect.website.trim() ? await readWebsite(prospect.website, firecrawlKey) : '';
+    const ctx = buildBrainContext(company, inputs ? [...inputs.roots, ...inputs.linked].map(x => `${x.layer}:${x.id}`) : []);
 
     const budget = Math.min(MAX_MODEL_MS, startedAt + DEADLINE_MS - Date.now() - 5000);
     if (budget < MIN_MODEL_MS) throw new Error('Ran out of time before the analysis step.');
@@ -85,19 +88,21 @@ Deno.serve(async (req) => {
       model: Deno.env.get('ANTHROPIC_MODEL') || 'claude-sonnet-5-5',
       max_tokens: 8000,
       system: SYSTEM_PROMPTS[request.action],
-      messages: [{ role: 'user', content: buildUserPrompt(request, ctx, prospect, site) }],
-      output_config: { effort: request.action === 'sequence' ? 'medium' : 'low', format: { type: 'json_schema', schema: SCHEMAS[request.action] as Record<string, unknown> } },
+      messages: [{ role: 'user', content: buildUserPrompt(request, ctx, prospect, site, inputs ? focusText(request, inputs) : '') }],
+      output_config: { effort: request.action === 'sequence' || isCell ? 'medium' : 'low', format: { type: 'json_schema', schema: SCHEMAS[request.action] as Record<string, unknown> } },
     });
     if (response.stop_reason === 'refusal') throw new Error('The model declined this request.');
     if (response.stop_reason === 'max_tokens') throw new Error('The answer was cut off. Try again.');
     const text = response.content.map(b => (b.type === 'text' ? b.text : '')).join('');
-    const result = finalize(request.action, parseModelJson(text), ctx, request, ctx.text + '\n' + prospectText(prospect) + '\n' + site);
+    const result = finalize(request.action, parseModelJson(text), ctx, request, ctx.text + '\n' + (prospect ? prospectText(prospect) : '') + '\n' + site);
 
     await admin.from('agent_runs').update({ status: 'succeeded', finished_at: new Date().toISOString() }).eq('id', runId);
     return json(200, {
       ok: true, action: request.action, result,
       company: { id: String(company.id ?? ''), name: String(company.name ?? '') },
-      prospect: { id: String(prospect.id ?? ''), name: String(prospect.name ?? '') },
+      prospect: prospect ? { id: String(prospect.id ?? ''), name: String(prospect.name ?? '') } : null,
+      // What the cell was built from, so the app can tell later when it has gone stale.
+      basis: inputs ? [...inputs.roots, ...inputs.linked] : undefined,
       used_website: !!site,
       usage: { input_tokens: response.usage.input_tokens, output_tokens: response.usage.output_tokens },
     });
