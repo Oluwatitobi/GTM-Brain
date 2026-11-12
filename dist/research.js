@@ -3,7 +3,7 @@
    brain-layer items and drafted context fields for review, and only adds what the user keeps. Shares app globals
    (current, db, fields, modal, toast, log, render, esc, uid, view, LAYER_KEYS, ensureLayer, layersOf). */
 (function(){
-const LABELS={offerings:'Offerings',segments:'Segments',personas:'Personas',usecases:'Use cases',competitors:'Competitors & alternatives',proof:'Proof & customers',triggers:'Buying triggers'};
+const LABELS=Object.fromEntries(LAYER_KEYS.map(k=>[k,globalThis.ENTITY_SPECS[k].label]));
 const CONTEXT_KEYS=['offer','icp','positioning','proof','voice','competitors'];
 const DEFAULT_VOICE='Clear, direct, helpful. Avoid hype and unsupported claims.';
 const CONFIDENCE=['high','medium','low'];
@@ -26,12 +26,13 @@ function clean(layers){
       seen.add(name.toLowerCase());
       const sources=cleanSources(it.sources);
       if(!sources.length)continue; // nothing unsourced enters the brain
-      items.push({id:uid(),name,summary:clip(it.summary,1000),details:clip(it.details,6000),confidence:CONFIDENCE.includes(it.confidence)?it.confidence:'low',sources,active:true,origin:'research',updated:now});
+      items.push({id:uid(),name,summary:clip(it.summary,1000),details:clip(it.details,6000),confidence:CONFIDENCE.includes(it.confidence)?it.confidence:'low',fields:cleanFieldValues(key,it.fields),sources,active:true,origin:'research',updated:now});
     }
     out[key]=items;
   }
   return out;
 }
+function cleanFieldValues(layer,f){const out={};if(f&&typeof f==='object'&&!Array.isArray(f))for(const [k] of globalThis.ENTITY_SPECS[layer].fields){const v=clip(f[k],2000);if(v)out[k]=v}return out}
 function cleanContext(raw){
   const out={};
   for(const k of CONTEXT_KEYS){
@@ -96,7 +97,7 @@ function apply(all){
   for(const key of LAYER_KEYS)r.layers[key].forEach((item,i)=>{
     if(!picks.has(key+':'+i))return;
     if(layersOf(c)[key].some(x=>String(x.name).trim().toLowerCase()===item.name.toLowerCase())){skipped++;return}
-    ensureLayer(c,key).unshift(item);added++;
+    globalThis.Entities.applyEntity(c,key,item,{source:{type:'research',label:state.website},origin:'research'});added++;
   });
   for(const k of CONTEXT_KEYS)if(r.context[k]&&picks.has('ctx:'+k)&&ctxFillable(c,k)){c[k]=r.context[k].text;filled.push(k)}
   /* Provenance for drafted fields: the fields are plain text, so keep their sources in a knowledge note. */

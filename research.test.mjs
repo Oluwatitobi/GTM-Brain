@@ -163,6 +163,7 @@ test('researched items pass the app\'s own layer validation and render safely', 
   const ctx = { console, crypto: globalThis.crypto, localStorage: { getItem: k => saved.get(k) || null, setItem: (k, v) => saved.set(k, v) }, document: { querySelector: node, querySelectorAll: () => [], addEventListener() {} }, setTimeout: () => {}, Blob, URL, navigator: {} };
   vm.createContext(ctx);
   vm.runInContext(fs.readFileSync('dist/app.js', 'utf8'), ctx);
+  vm.runInContext(fs.readFileSync('dist/entities.js', 'utf8'), ctx);
   vm.runInContext(fs.readFileSync('dist/layers.js', 'utf8'), ctx);
   const r = finalizeResearch(raw({ offerings: [item({ name: '<img src=x onerror=alert(1)>', source_ids: ['S1', 'S2'], confidence: 'high' })], proof: [item({ name: 'Acme' })] }), sources, NOW, newId);
   ctx.layersFromResearch = JSON.parse(JSON.stringify(r.layers));
@@ -171,7 +172,7 @@ test('researched items pass the app\'s own layer validation and render safely', 
   const html = nodes.get('#content').innerHTML;
   assert.ok(html.includes('&lt;img src=x onerror=alert(1)&gt;'));
   assert.ok(!html.includes('<img src=x'));
-  assert.ok(html.includes('Researched'));
+  assert.ok(html.includes('Added by research'));
   assert.ok(html.includes('href="https://example.com/pricing"'));
 });
 
@@ -244,4 +245,44 @@ test('pickWebResults keeps only fresh third-party pages', () => {
   assert.deepEqual(picked.map(p => p.url), ['https://news.test/story', 'https://alt.test/compare']);
   assert.ok(picked[1].text.length <= 4000);
   assert.equal(pickWebResults(results, 'example.com', [], 1).length, 1);
+});
+
+test('the server\'s layer and field definitions are identical to the browser\'s ENTITY_SPECS', () => {
+  const ctx = { console, crypto: globalThis.crypto, localStorage: { getItem: () => null, setItem() {} }, document: { querySelector: () => ({ style: {}, dataset: {}, classList: { toggle() {} } }), querySelectorAll: () => [], addEventListener() {} }, setTimeout: () => {}, Blob, URL, navigator: {} };
+  vm.createContext(ctx);
+  vm.runInContext(fs.readFileSync('dist/app.js', 'utf8'), ctx);
+  vm.runInContext(fs.readFileSync('dist/entities.js', 'utf8'), ctx);
+  const clientKeys = JSON.parse(vm.runInContext('JSON.stringify(LAYER_KEYS)', ctx));
+  const clientFields = JSON.parse(vm.runInContext('JSON.stringify(Object.fromEntries(Object.entries(ENTITY_SPECS).map(([k,v])=>[k,v.fields.map(f=>f[0])])))', ctx));
+  assert.deepEqual([...LAYER_KEYS], clientKeys);
+  assert.deepEqual(lib.LAYER_FIELDS, clientFields);
+});
+
+test('structured fields: only keys defined for the layer survive, persona kind is checked, text is clipped', () => {
+  const out = lib.cleanFields('personas', [{ key: 'pains', value: ' Slow onboarding ' }, { key: 'kind', value: 'buyer' }, { key: 'bogus', value: 'x' }, { key: 'goals', value: '' }, { key: 'questions', value: 'q'.repeat(5000) }, 'junk', null, { key: 5, value: 'x' }]);
+  assert.deepEqual(Object.keys(out).sort(), ['kind', 'pains', 'questions']);
+  assert.equal(out.pains, 'Slow onboarding');
+  assert.ok(out.questions.length <= 2000);
+  assert.deepEqual(lib.cleanFields('personas', [{ key: 'kind', value: 'cto' }]), {}, 'persona kind must be buyer or user');
+  assert.deepEqual(lib.cleanFields('objections', [{ key: 'kind', value: 'buyer' }]), {}, 'kind belongs to personas only');
+  for (const bad of [null, undefined, 'x', 5, {}, [{}]]) assert.deepEqual(lib.cleanFields('personas', bad), {});
+  assert.deepEqual(lib.cleanFields('nope', [{ key: 'pains', value: 'x' }]), {});
+});
+
+test('finalizeResearch carries structured fields and the new layers through', () => {
+  const r = finalizeResearch(raw({
+    personas: [item({ name: 'VP Ops', fields: [{ key: 'pains', value: 'Slow onboarding' }, { key: 'kind', value: 'buyer' }, { key: 'nope', value: 'x' }] })],
+    objections: [item({ name: 'Too expensive', fields: [{ key: 'response', value: 'Show ROI' }] })],
+    alternatives: [item({ name: 'Spreadsheets' })], references: [item({ name: 'Northwind' })],
+  }), sources, NOW, newId);
+  assert.deepEqual(r.layers.personas[0].fields, { pains: 'Slow onboarding', kind: 'buyer' });
+  assert.deepEqual(r.layers.objections[0].fields, { response: 'Show ROI' });
+  assert.deepEqual(r.layers.alternatives[0].fields, {});
+  assert.equal(r.layers.references[0].name, 'Northwind');
+  assert.equal(lib.MAX_ITEMS_PER_LAYER, 4);
+});
+
+test('the prompt explains the new layers and lists every field key for the model', () => {
+  for (const w of ['objections:', 'alternatives:', 'references:', 'Structured fields']) assert.ok(SYSTEM_PROMPT.includes(w), w);
+  for (const [layer, keys] of Object.entries(lib.LAYER_FIELDS)) assert.ok(SYSTEM_PROMPT.includes(`- ${layer}: ${keys.join(', ')}`), layer);
 });

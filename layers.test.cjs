@@ -5,7 +5,7 @@ function load(){
   const ctx={console,crypto:require('crypto').webcrypto,localStorage:{getItem:k=>saved.get(k)||null,setItem:(k,v)=>saved.set(k,v)},document:{querySelector:node,querySelectorAll:()=>[],addEventListener(){}},setTimeout:()=>{},Blob,URL,navigator:{}};
   vm.createContext(ctx);
   vm.runInContext(fs.readFileSync('dist/app.js','utf8'),ctx);
-  vm.runInContext(fs.readFileSync('dist/layers.js','utf8'),ctx);
+  vm.runInContext(fs.readFileSync('dist/entities.js','utf8'),ctx);vm.runInContext(fs.readFileSync('dist/layers.js','utf8'),ctx);
   return {run:s=>vm.runInContext(s,ctx),nodes};
 }
 
@@ -55,7 +55,7 @@ test('layer view escapes text and only links http or https sources',()=>{
   assert.ok(!html.includes('<b>bold</b>'));
   assert.ok(html.includes('href="https://example.com/ok"'));
   assert.ok(!html.includes('javascript:'));
-  assert.ok(html.includes('Researched'));
+  assert.ok(html.includes('Added by research'));
 });
 
 test('companies keep separate layers',()=>{

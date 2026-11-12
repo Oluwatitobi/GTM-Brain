@@ -245,3 +245,67 @@ test('an internal failure while loading the brain becomes a generic error, never
   assert.equal(r.error.code, -32603);
   assert.ok(!JSON.stringify(r).includes('db-secret-host'));
 });
+
+const linked = () => {
+  const b = brain();
+  const c = b.companies[0];
+  c.layers.personas = [item({ id: 'p1', name: 'VP Operations', summary: 'Owns delivery', fields: { pains: 'Slow onboarding', questions: 'How long does onboarding take?', kind: 'buyer' }, links: [{ layer: 'objections', id: 'x1' }, { layer: 'usecases', id: 'u9' }] })];
+  c.layers.objections = [item({ id: 'x1', name: 'Too expensive', summary: 'Pricing pushback', fields: { response: 'Show the 31% onboarding gain' } }), item({ id: 'x2', name: 'Off objection', active: false, links: [{ layer: 'personas', id: 'p1' }] })];
+  c.layers.usecases = [item({ id: 'u1', name: 'Faster onboarding', links: [{ layer: 'personas', id: 'p1' }] })];
+  return b;
+};
+
+test('MCP layer keys match the browser\'s', async () => {
+  const fs = await import('node:fs');
+  const vm = await import('node:vm');
+  const ctx = { console, crypto: globalThis.crypto, localStorage: { getItem: () => null, setItem() {} }, document: { querySelector: () => ({ style: {}, dataset: {}, classList: { toggle() {} } }), querySelectorAll: () => [], addEventListener() {} }, setTimeout: () => {}, Blob, URL, navigator: {} };
+  vm.createContext(ctx);
+  vm.runInContext(fs.readFileSync('dist/app.js', 'utf8'), ctx);
+  assert.deepEqual([...LAYER_KEYS], JSON.parse(vm.runInContext('JSON.stringify(LAYER_KEYS)', ctx)));
+});
+
+test('get_layers returns structured fields and links in both directions, hiding inactive and missing targets', async () => {
+  const d = dataOf(await call('get_layers', { company: 'c1', layer: 'personas' }, linked()));
+  const p = d.layers.personas[0];
+  assert.deepEqual(p.fields, { pains: 'Slow onboarding', questions: 'How long does onboarding take?', kind: 'buyer' });
+  assert.deepEqual(p.linked.map(l => l.name).sort(), ['Faster onboarding', 'Too expensive'], 'forward and reverse links, no inactive item, no dangling link');
+  const u = dataOf(await call('get_layers', { company: 'c1', layer: 'usecases' }, linked())).layers.usecases[0];
+  assert.deepEqual(u.linked.map(l => l.name), ['VP Operations'], 'a link stored on the other side is found');
+  const o = dataOf(await call('get_layers', { company: 'c1', layer: 'objections' }, linked())).layers.objections;
+  assert.deepEqual(o.map(x => x.name), ['Too expensive']);
+  assert.deepEqual(o[0].linked.map(l => l.name), ['VP Operations']);
+});
+
+test('the new layers are listed, filterable and counted', async () => {
+  const b = linked(); b.companies[0].layers.alternatives = [item({ id: 'a1', name: 'Spreadsheets' })]; b.companies[0].layers.references = [item({ id: 'r9', name: 'Northwind' })];
+  for (const layer of ['objections', 'alternatives', 'references']) assert.ok(dataOf(await call('get_layers', { company: 'c1', layer }, b)).layers[layer].length >= 1, layer);
+  const counts = dataOf(await call('list_companies', {}, b)).companies[0].layer_items;
+  assert.deepEqual(Object.keys(counts), [...LAYER_KEYS]);
+  assert.equal(counts.alternatives, 1);
+  assert.ok((await call('get_layers', { company: 'c1', layer: 'bogus' }, b)).result.isError);
+});
+
+test('search finds text that lives only in structured fields', async () => {
+  const d = dataOf(await call('search_brain', { company: 'c1', query: 'onboarding take' }, linked()));
+  assert.ok(d.results.some(r => r.name === 'VP Operations'));
+  const e = dataOf(await call('search_brain', { company: 'c1', query: '31% onboarding gain' }, linked()));
+  assert.ok(e.results.some(r => r.name === 'Too expensive'));
+});
+
+test('the context pack lists structured fields under each item and skips inactive ones', async () => {
+  const t = textOf(await call('get_context_pack', { company: 'c1' }, linked()));
+  assert.ok(t.includes('## Personas') && t.includes('## Objections'));
+  assert.ok(t.includes('  - pains: Slow onboarding') && t.includes('  - response: Show the 31% onboarding gain'));
+  assert.ok(!t.includes('Off objection'));
+});
+
+test('fields and links are bounded and only plain strings are exposed', async () => {
+  const b = linked();
+  b.companies[0].layers.personas[0].fields = { a: 'x'.repeat(9000), b: 5, c: null, d: '   ', ...Object.fromEntries(Array.from({ length: 30 }, (_, i) => ['k' + i, 'v'])) };
+  b.companies[0].layers.personas[0].links = Array.from({ length: 80 }, (_, i) => ({ layer: 'usecases', id: 'u1' }));
+  const p = dataOf(await call('get_layers', { company: 'c1', layer: 'personas' }, b)).layers.personas[0];
+  assert.ok(Object.keys(p.fields).length <= 12);
+  assert.ok(Object.values(p.fields).every(v => typeof v === 'string' && v.length <= 2000));
+  assert.ok(!('b' in p.fields) && !('c' in p.fields) && !('d' in p.fields));
+  assert.ok(p.linked.length <= 30);
+});

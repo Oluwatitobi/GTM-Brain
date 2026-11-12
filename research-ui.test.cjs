@@ -8,7 +8,7 @@ function load({fetchImpl,token='tok-123'}={}){
   ctx.GTM_ACCOUNT={projectUrl:()=>'https://proj.supabase.co',accessToken:async()=>token};
   ctx.fetch=async(url,opts)=>{calls.push({url,opts});return fetchImpl?fetchImpl(url,opts,run):okResponse(goodBody())};
   vm.createContext(ctx);
-  for(const f of ['dist/app.js','dist/layers.js','dist/research.js'])vm.runInContext(fs.readFileSync(f,'utf8'),ctx);
+  for(const f of ['dist/app.js','dist/entities.js','dist/layers.js','dist/research.js'])vm.runInContext(fs.readFileSync(f,'utf8'),ctx);
   const run=s=>vm.runInContext(s,ctx);
   return {run,nodes,calls,ctx};
 }
