@@ -1,7 +1,25 @@
-.link-picker{margin-top:16px;border:1px solid var(--line);border-radius:8px;padding:10px 12px}.link-picker summary{cursor:pointer;font-size:12px;font-weight:600}.link-group{margin-top:10px}.link-group strong{font-size:11px;letter-spacing:.5px;text-transform:uppercase;color:var(--muted)}.link-row{display:flex;gap:8px;align-items:center;font-weight:400;margin:6px 0 0;font-size:12px}.link-row input{width:auto}.layer-field{margin:12px 0 0}.layer-field b{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.4px}.link-chips{margin-top:12px}.tabs button.alert b{background:#f5d9a8;color:#7a4b00}
-.evidence-quote{margin:10px 0 0;padding:8px 12px;border-left:3px solid #d9d2f6;background:#faf9fd;font-size:12px;color:var(--muted)}.suggestion.decided{opacity:.7}.revision .evidence{margin:6px 0 0}
-.agent-list{margin:6px 0 0;padding-left:20px;line-height:1.7;font-size:13px}.agent-list li{margin:8px 0}.agent-panel{margin-top:18px}.agent-email{margin-top:14px;background:#fcfcfe}
-.pill.stale{background:#fff1d6;color:#8a5a00}.pill.muted-pill{background:#f1f1f5;color:#77728a}.motion-grid-wrap{overflow-x:auto;margin:14px 0}.motion-grid{border-collapse:collapse;width:100%;font-size:13px}.motion-grid th,.motion-grid td{border:1px solid #e9e5f3;padding:10px 12px;text-align:left;vertical-align:top}.motion-grid thead th{background:#faf9fd}.motion-grid tbody th{background:#faf9fd;font-weight:600;min-width:130px}.motion-grid td{min-width:130px}fieldset.link-group{border:0;padding:0;margin:14px 0 0}fieldset.link-group legend{padding:0}.motion .agent-panel{margin-top:14px}
-
-/* The brain layers page has 16 tabs, so they wrap instead of scrolling out of sight. */
-.tabs{flex-wrap:wrap;overflow-x:visible}.tabs button.alert{border-color:#e0b25f}
+/* Hallmark · shape: app screen · genre: modern-minimal · theme: brand · redesign: full · v2.0.0 */
+/* Hallmark · pre-emit critique: P4 H4 E4 S4 R5 V4 · weakest: H, kept the sixteen-tab workspace and made evidence and messaging tables readable */
+.link-picker{margin-top:var(--space-md);border:1px solid var(--line);border-radius:var(--radius-input);padding:var(--space-sm) var(--space-md)}
+.link-picker summary{cursor:pointer;font-size:var(--text-sm);font-weight:500;min-height:44px;align-content:center}
+.link-picker summary:focus-visible{outline:3px solid var(--color-focus);outline-offset:3px}
+.link-group{margin-top:var(--space-sm)}.link-group strong{font-size:var(--text-sm);letter-spacing:0;text-transform:none;color:var(--muted)}
+.link-row{display:flex;gap:var(--space-xs);align-items:center;font-weight:400;margin:var(--space-xs) 0 0;font-size:var(--text-sm);min-height:44px}
+.link-row input{width:18px;height:18px;min-height:18px;padding:0;flex-shrink:0}
+.layer-field{margin:var(--space-sm) 0 0}.layer-field b{font-size:var(--text-xs);color:var(--muted);text-transform:none;letter-spacing:0;font-weight:500}
+.link-chips{margin-top:var(--space-sm)}
+.tabs button.alert b{background:var(--color-warm-accent);color:var(--color-warm-ink)}
+.evidence-quote{margin:var(--space-sm) 0 0;padding:var(--space-xs) var(--space-md);border-left:2px solid var(--color-control-rule);background:var(--color-paper-2);font-size:var(--text-sm);line-height:1.6;color:var(--color-ink-2)}
+.suggestion.decided{background:var(--color-paper)}.revision .evidence{margin:var(--space-xs) 0 0}
+.agent-list{margin:var(--space-xs) 0 0;padding-left:var(--space-lg);line-height:1.7;font-size:var(--text-md)}.agent-list li{margin:var(--space-xs) 0}
+.agent-panel{margin-top:var(--space-lg)}.agent-email{margin-top:var(--space-md);background:var(--color-surface)}
+.pill.stale{background:var(--color-warm);color:var(--color-warm-ink)}.pill.muted-pill{background:var(--color-paper-2);color:var(--muted)}
+.motion-grid-wrap{overflow-x:auto;margin:var(--space-md) 0;max-width:100%}
+.motion-grid{border-collapse:collapse;width:100%;font-size:var(--text-sm);line-height:1.6}
+.motion-grid th,.motion-grid td{border-bottom:1px solid var(--line);padding:var(--space-sm) var(--space-md);text-align:left;vertical-align:top}
+.motion-grid thead th{background:var(--color-paper-2);font-weight:500}
+.motion-grid tbody th{background:var(--color-paper-2);font-weight:500;min-width:140px;position:sticky;left:0;z-index:var(--z-base)}
+.motion-grid td{min-width:160px}
+fieldset.link-group{border:0;padding:0;margin:var(--space-md) 0 0}fieldset.link-group legend{padding:0}.motion .agent-panel{margin-top:var(--space-md)}
+.tabs{flex-wrap:wrap;overflow-x:visible}.tabs button.alert{border-color:var(--color-warm-ink)}
+@media(max-width:650px){.tabs{gap:var(--space-xs)}.tabs button{font-size:var(--text-xs);padding:var(--space-xs);flex-grow:1}.motion-grid tbody th{min-width:110px}.motion-grid td{min-width:150px}}
