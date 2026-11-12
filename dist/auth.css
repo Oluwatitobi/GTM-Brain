@@ -1,5 +1,25 @@
-/* Hallmark · shape: app screen · genre: modern-minimal · theme: brand · copy: verbatim · v2.0.0 */
-/* Hallmark · pre-emit critique: P4 H4 E4 S3 R5 V3 · weakest: S, preserved account copy and removed washes */
-[hidden]{display:none!important}body.auth-locked>aside,body.auth-locked>main{display:none!important}
-.auth-gate{min-height:100dvh;display:grid;place-items:center;padding:var(--space-lg) var(--space-md);background:var(--color-paper)}
-.auth-card{width:min(100%,480px);padding:var(--space-xl);box-shadow:none}.auth-card h1{font-size:var(--text-2xl);line-height:1.2;margin-top:var(--space-md)}.auth-card p{color:var(--muted);font-size:var(--text-md);margin-top:var(--space-sm)}.auth-card form>.primary{margin-top:var(--space-lg)}.auth-links{display:flex;align-items:center;justify-content:space-between;gap:var(--space-xs);margin-top:var(--space-md);flex-wrap:wrap}#googleSignIn{margin-top:var(--space-sm)}#cloudDialog .actions{flex-wrap:wrap;justify-content:flex-start}@media(max-width:500px){.auth-card{padding:var(--space-lg)}}
+/* Hallmark · shape: app screen · genre: modern-minimal · theme: brand · redesign: full · v2.0.0 */
+/* Hallmark · pre-emit critique: P4 H4 E4 S4 R5 V4 · weakest: S, used the real product identity and existing copy rather than decorative graphics */
+/* Hallmark · answered F7 · auth-card on mobile and dialog retain consistent control surfaces; the navy story and warm next-step carry different roles and fills */
+[hidden]{display:none!important}
+body.auth-locked>aside,body.auth-locked>main{display:none!important}
+.auth-story{display:none}
+body.auth-locked>.auth-story{display:flex;flex-direction:column;justify-content:space-between;position:fixed;inset:var(--space-lg) auto var(--space-lg) var(--space-lg);width:calc(42% - 48px);padding:var(--space-xl);border-radius:var(--radius-card);background:var(--color-nav);color:var(--color-nav-ink)}
+.auth-story-brand{display:flex;align-items:center;gap:var(--space-sm);font-size:var(--text-xl);font-weight:500;letter-spacing:-.03em}
+.auth-story-symbol,.auth-story-symbol svg{display:block;width:36px;height:36px;color:var(--color-warm-accent);flex-shrink:0}
+.auth-story-title{font-size:var(--text-brand);font-weight:500;letter-spacing:-.05em;line-height:1.1;max-width:10ch;overflow-wrap:break-word;min-width:0;text-wrap:balance;margin-block:var(--space-xl)}
+.auth-story-topics{display:flex;flex-wrap:wrap;gap:var(--space-sm) var(--space-lg);font-size:var(--text-sm);line-height:1.6;color:var(--color-nav-muted);border-top:1px solid var(--color-nav-rule);padding-top:var(--space-lg)}
+.auth-gate{min-height:100dvh;display:grid;place-items:center;width:58%;margin-left:42%;padding:var(--space-xl);background:var(--color-paper)}
+.auth-card{width:min(100%,460px);padding:0;border:0;background:var(--color-transparent);box-shadow:none}
+.auth-card #accountTitle{font-size:var(--text-sm);font-weight:500;letter-spacing:0;text-transform:lowercase;color:var(--color-accent)}
+.auth-card h1{font-size:var(--text-2xl);line-height:1.2;margin-top:var(--space-lg)}
+.auth-card p{color:var(--muted);font-size:var(--text-md);margin-top:var(--space-sm)}
+.auth-card form{margin-top:var(--space-lg)}
+.auth-card form>.primary{margin-top:var(--space-lg)}
+.auth-card .hint{margin-block:var(--space-md)}
+.auth-links{display:flex;align-items:center;justify-content:space-between;gap:var(--space-xs);margin-top:var(--space-md);flex-wrap:wrap}
+#googleSignIn{margin-top:var(--space-sm)}
+#cloudDialog .actions{flex-wrap:wrap;justify-content:flex-start}
+@media(max-width:1000px){body.auth-locked>.auth-story{width:calc(40% - 32px);padding:var(--space-lg)}.auth-story-title{font-size:var(--text-3xl)}.auth-gate{width:60%;margin-left:40%;padding:var(--space-lg)}}
+@media(max-width:760px){body.auth-locked>.auth-story{display:none}.auth-gate{width:100%;margin:0;padding:var(--space-lg);min-height:100dvh}.auth-card{padding:var(--space-lg);background:var(--color-surface);border:1px solid var(--line);border-radius:var(--radius-card)}.auth-card h1{font-size:var(--text-xl)}}
+@media(max-width:400px){.auth-gate{padding:var(--space-md)}.auth-card{padding:var(--space-md)}}
