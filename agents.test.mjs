@@ -379,3 +379,8 @@ test('agent failures are described safely and specifically, and unknown ones sta
   assert.equal(d(new Error('upstream exploded: secret-internal-host:5432')), '');
   assert.ok(!d(new Error('Firecrawl /scrape returned 401')).includes('Firecrawl'), 'the agents do not talk about Firecrawl');
 });
+
+test('agents name a "compiled grammar is too large" rejection too', () => {
+  const e = Object.assign(new Error('400 The compiled grammar is too large'), { status: 400 });
+  assert.match(lib.describeFailure(e), /answer format as too complex/);
+});

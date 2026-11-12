@@ -394,3 +394,8 @@ test('the prompt describes the flat answer', () => {
   assert.match(SYSTEM_PROMPT, /context list/);
   assert.ok(!/The context object/.test(SYSTEM_PROMPT));
 });
+
+test('a "compiled grammar is too large" rejection is named, so it is never mistaken for a key or credit problem', () => {
+  const e = Object.assign(new Error('400 {"error":{"type":"invalid_request_error","message":"The compiled grammar is too large, which would cause performance issues."}}'), { status: 400 });
+  assert.match(lib.describeFailure(e), /answer format as too complex.*build number/);
+});

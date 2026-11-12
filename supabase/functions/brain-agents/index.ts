@@ -15,6 +15,9 @@ import {
   parseModelJson, parseRequest, pickCompany, pickProspect, prospectText,
 } from './lib.ts';
 
+/** Shown with unexplained failures so it is clear which version of this function is deployed. */
+const BUILD = 'agents-errors-2';
+
 const CORS = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
@@ -111,6 +114,6 @@ Deno.serve(async (req) => {
     console.error('brain-agents failed', e);
     if (runId) await admin.from('agent_runs').update({ status: 'failed', error: clip(String((e as Error)?.message ?? e), 300), finished_at: new Date().toISOString() }).eq('id', runId);
     if (e instanceof InputError) return json(400, { error: e.message });
-    return json(502, { error: describeFailure(e) || 'The agent failed. Please try again.' });
+    return json(502, { error: describeFailure(e) || `The agent failed (build ${BUILD}). Please try again.` });
   }
 });

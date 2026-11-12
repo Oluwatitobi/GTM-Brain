@@ -282,6 +282,7 @@ export function describeFailure(e: unknown): string {
     if (code === 429) return 'The web reading service (Firecrawl) is rate limiting requests. Try again in a minute.';
     return 'The web reading service (Firecrawl) returned an error (' + code + '). Try again in a minute.';
   }
+  if (/compiled grammar is too large/i.test(msg)) return 'The AI service rejected the answer format as too complex. This needs a code fix, so please report it with the build number shown.';
   if (/credit balance|out of credit|billing|insufficient (funds|credit)/i.test(msg)) return 'The AI account is out of credit. Add credit, then try again.';
   if (status === 401 || status === 403) return 'The AI service rejected the server\'s API key. Check ANTHROPIC_API_KEY.';
   if (status === 404 && /model/i.test(msg)) return 'The AI model name is not available to this key. Check ANTHROPIC_MODEL.';

@@ -16,6 +16,9 @@ import {
 } from './lib.ts';
 import type { SourceKind } from './lib.ts';
 
+/** Shown with unexplained failures so it is clear which version of this function is deployed. */
+const BUILD = 'research-flat-schema-2';
+
 const CORS = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
@@ -178,6 +181,6 @@ Deno.serve(async (req) => {
     }
     if (e instanceof InputError) return json(400, { error: e.message });
     if (e instanceof ConfigError) return json(500, { error: 'Research is not configured on the server yet.' });
-    return json(502, { error: describeFailure(e) || 'Research failed. Please try again.' });
+    return json(502, { error: describeFailure(e) || `Research failed (build ${BUILD}). Please try again.` });
   }
 });
