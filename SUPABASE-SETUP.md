@@ -54,6 +54,8 @@ Pipeline: Firecrawl maps and scrapes the company's own site (up to 8 pages) and 
    Each treg call is capped at $0.05. Without these secrets the function runs on Firecrawl and Claude only.
 4. Deploy: `supabase functions deploy research-company --project-ref <project-ref>`.
 
+Failed runs do not use up the daily limit: apply `supabase/migrations/20261112150000_failed_runs_do_not_count.sql` (it covers research and the agents). A person's total attempts, failed or not, are still capped at three times the limit per 24 hours, so a failure loop cannot keep spending on the paid APIs.
+
 Settings (all optional): `RESEARCH_DAILY_LIMIT` (runs per user per 24 hours, default 5), `ANTHROPIC_MODEL` (default `claude-sonnet-5-5`, chosen for speed and cost because Supabase ends requests after 150 seconds) and `RESEARCH_WEB_SEARCH=off` (skips the web searches and reads only the company's own site; each run uses fewer Firecrawl credits).
 
 Validation: `npm test` covers the logic and the in-app flow with a mocked function. The function itself, the live Firecrawl, treg and Anthropic calls, and the database limit have not been run against a real project yet.
