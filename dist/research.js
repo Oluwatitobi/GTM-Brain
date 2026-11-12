@@ -93,10 +93,16 @@ function apply(all){
   const c=researched();
   if(!c){state=null;redraw();return toast('The workspace changed, so the results were discarded.')}
   const r=state.result,picks=all?new Set(selectableIds(c)):state.picked,filled=[];
-  let added=0,skipped=0;
+  let added=0,skipped=0,proposed=0;
   for(const key of LAYER_KEYS)r.layers[key].forEach((item,i)=>{
     if(!picks.has(key+':'+i))return;
-    if(layersOf(c)[key].some(x=>String(x.name).trim().toLowerCase()===item.name.toLowerCase())){skipped++;return}
+    const E=globalThis.Entities,existing=layersOf(c)[key].find(x=>String(x.name).trim().toLowerCase()===item.name.toLowerCase());
+    if(existing){
+      /* Already in the brain: propose what is new as an additive refinement for review, never overwrite it. */
+      const m=E.refineData(existing,item),sig=x=>JSON.stringify([x.summary||'',x.details||'',x.fields||{},(x.sources||[]).map(z=>z.url)]);
+      if(sig(m)===sig(existing)){skipped++;return}
+      E.addSuggestion(c,{kind:'refine',layer:key,targetId:existing.id,proposed:item,source:{type:'research',label:state.website}});proposed++;return;
+    }
     globalThis.Entities.applyEntity(c,key,item,{source:{type:'research',label:state.website},origin:'research'});added++;
   });
   for(const k of CONTEXT_KEYS)if(r.context[k]&&picks.has('ctx:'+k)&&ctxFillable(c,k)){c[k]=r.context[k].text;filled.push(k)}
@@ -105,6 +111,7 @@ function apply(all){
   const parts=[];
   if(added)parts.push('added '+added+' brain layer item'+(added===1?'':'s'));
   if(filled.length)parts.push('filled '+filled.length+' context field'+(filled.length===1?'':'s'));
+  if(proposed)parts.push('proposed '+proposed+' refinement'+(proposed===1?'':'s')+' to existing items (see the Suggestions tab)');
   state=null;
   log('Researched '+c.name+(parts.length?': '+parts.join(' and '):': nothing new to add'));
   render();

@@ -117,6 +117,11 @@ function addSuggestion(c,s,opts={}){
   const kind=s.kind==='refine'?'refine':'create';
   if(kind==='refine'&&!find(c,s.layer,s.targetId))throw Error('The item to refine no longer exists.');
   if(!Array.isArray(c.suggestions))c.suggestions=[];
+  /* The same proposal is not queued twice while it is still waiting for a decision. */
+  const sig=x=>JSON.stringify([x.kind,x.layer,x.targetId||'',String(x.proposed.name).toLowerCase(),x.proposed.summary,x.proposed.details,x.proposed.fields]);
+  const probe={kind,layer:s.layer,targetId:kind==='refine'?s.targetId:'',proposed};
+  const dup=c.suggestions.find(x=>x.status==='pending'&&sig(x)===sig(probe));
+  if(dup)return dup;
   const sug={id:uid(),kind,layer:s.layer,...(kind==='refine'?{targetId:s.targetId}:{}),proposed,evidence:(Array.isArray(s.evidence)?s.evidence:[]).map(e=>({quote:clip(e&&e.quote,600),...(safeUrl(e&&e.url)?{url:safeUrl(e.url)}:{})})).filter(e=>e.quote).slice(0,5),reason:clip(s.reason,400),source:{type:(s.source&&s.source.type)||'research',label:clip(s.source&&s.source.label,200)},status:'pending',created:opts.now||new Date().toISOString()};
   c.suggestions.unshift(sug);
   while(c.suggestions.length>MAX_SUGGESTIONS){const i=[...c.suggestions].reverse().findIndex(x=>x.status!=='pending');if(i<0)break;c.suggestions.splice(c.suggestions.length-1-i,1)}

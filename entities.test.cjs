@@ -181,3 +181,14 @@ test('the shared context includes alternatives and reference customers, and the 
   assert.ok(ctx.proof.includes('31% faster')&&ctx.proof.includes('Northwind'));
   assert.deepEqual(h.j('activeLayers(current()).personas[0].fields'),{pains:'Slow onboarding'});
 });
+
+test('an identical pending suggestion is not queued twice, but a different one is',()=>{
+  const h=load();
+  const mk=n=>h.j(`Entities.addSuggestion(current(),{kind:'create',layer:'objections',proposed:{name:'${n}',details:'d'},source:{type:'research'}})`);
+  const a=mk('Too costly'),b=mk('too costly'),c=mk('Other');
+  assert.equal(a.id,b.id,'same proposal returns the waiting one');
+  assert.notEqual(a.id,c.id);
+  assert.equal(h.j('Entities.pendingSuggestions(current()).length'),2);
+  h.run(`Entities.rejectSuggestion(current(),'${a.id}')`);
+  assert.notEqual(mk('Too costly').id,a.id,'after a decision the same proposal can come back');
+});
