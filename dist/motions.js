@@ -247,7 +247,7 @@ function cellText(c,m,cell){
   const k=cell.content,sec=(t,a)=>a.length?['',t+':',...a.map(x=>'- '+x)]:[];
   return [nameOf(c,'personas',cell.personaId)+' in '+nameOf(c,'segments',cell.segmentId)+' ('+m.name+')',k.angle&&'Angle: '+k.angle,
     ...sec('Pains',k.pains.map(x=>x.point)),...sec('Value',k.value_props.map(x=>x.point)),...sec('Proof',k.proof.map(x=>x.point)),
-    ...sec('Objections',k.objections.map(x=>x.objection+' — '+x.response)),...sec('Opening lines',k.openers),...sec('Discovery questions',k.discovery_questions)].filter(x=>typeof x==='string').join('\n').trim();
+    ...sec('Objections',k.objections.map(x=>x.objection+': '+x.response)),...sec('Opening lines',k.openers),...sec('Discovery questions',k.discovery_questions)].filter(x=>typeof x==='string').join('\n').trim();
 }
 document.addEventListener('click',e=>{
   const b=e.target.closest&&e.target.closest('[data-action^="motion-"]');if(!b)return;

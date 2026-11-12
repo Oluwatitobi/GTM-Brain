@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import vm from 'node:vm';
 import * as lib from './supabase/functions/brain-agents/lib.ts';
 import * as research from './supabase/functions/research-company/lib.ts';
 
@@ -47,7 +49,7 @@ test('the brain context tags active items, includes fields and links, and leaves
   const { text, refs } = buildBrainContext(company());
   assert.ok(text.includes('# Company: Acme Logistics'));
   assert.ok(text.includes('Offer & products: Freight software'));
-  assert.ok(text.includes('[personas:p1] VP Operations — Owns delivery'));
+  assert.ok(text.includes('[personas:p1] VP Operations: Owns delivery'));
   assert.ok(text.includes('  pains: Slow onboarding') && text.includes('  questions: How long does onboarding take?'));
   assert.ok(text.includes('linked: [usecases:u1] Faster onboarding'), 'forward link');
   assert.ok(text.includes('[personas:p1] VP Operations') && /\[objections:o1\][\s\S]*linked: \[personas:p1\]/.test(text), 'reverse link is shown too');
@@ -331,4 +333,36 @@ test('the transcript schema limits layers and confidence to known values', () =>
   assert.deepEqual(f.properties.kind.enum, ['new', 'refine']);
   assert.equal(f.additionalProperties, false);
   assert.deepEqual(f.required, Object.keys(f.properties));
+});
+
+/* ---------- Plain wording: no em dashes in AI answers ---------- */
+test('stripDashes turns em dashes into commas, leaves ranges, quotes, ids, urls and titles alone, and matches the browser', () => {
+  const { stripDashes, noDashes } = lib;
+  assert.equal(noDashes('Fast — and cheap'), 'Fast, and cheap');
+  assert.equal(noDashes('Fast—and cheap'), 'Fast, and cheap');
+  assert.equal(noDashes('Fast – and cheap'), 'Fast, and cheap');
+  assert.equal(noDashes('Takes 6–8 weeks'), 'Takes 6–8 weeks', 'an unspaced en dash in a range stays');
+  assert.equal(noDashes('— leading'), 'leading');
+  assert.equal(noDashes('no dashes here - just a hyphen'), 'no dashes here - just a hyphen');
+  const input = { a: 'x — y', quote: 'we said — exactly this', id: 'p—1', url: 'https://x.test/a—b', title: 'Page — Title', list: ['a — b', { name: 'c — d', refs: [{ id: 'i—d', name: 'n — m' }] }], n: 5, ok: true, nothing: null };
+  assert.deepEqual(stripDashes(input), { a: 'x, y', quote: 'we said — exactly this', id: 'p—1', url: 'https://x.test/a—b', title: 'Page — Title', list: ['a, b', { name: 'c, d', refs: [{ id: 'i—d', name: 'n, m' }] }], n: 5, ok: true, nothing: null });
+  // The browser applies the same rule to the same data.
+  const ctx = {}; vm.createContext(ctx);
+  for (const f of ['dist/app.js', 'dist/entities.js']) { try { vm.runInContext(fs.readFileSync(f, 'utf8'), Object.assign(ctx, { document: { querySelector: () => ({}), querySelectorAll: () => [], addEventListener() {} }, localStorage: { getItem: () => null, setItem() {} }, crypto: globalThis.crypto, console, setTimeout: () => {} })); } catch { /* app.js needs a DOM; only the helper matters */ } }
+  if (typeof ctx.stripDashes === 'function') assert.deepEqual(JSON.parse(JSON.stringify(ctx.stripDashes(input))), stripDashes(input));
+});
+
+test('agent answers lose their dashes but keep quotes verbatim, and every prompt forbids them', () => {
+  const c = cellCompany(), ctx = buildBrainContext(c), r = tReq();
+  const q = finalize('qualify_company', { fit: 'strong', summary: 'Good fit — runs 12 depots.', reasons: [{ point: 'Pain — onboarding', evidence: 'Notes say so — clearly', refs: ['personas:p1'] }], matched_persona: '', matched_segment: '', concerns: ['Small — maybe'], recommended_next_step: 'Call — today', missing_info: ['Budget — unknown'] }, ctx, req(), ctx.text);
+  assert.ok(!JSON.stringify(q).includes('—'));
+  assert.equal(q.summary, 'Good fit, runs 12 depots.');
+  assert.equal(q.reasons[0].refs[0].id, 'p1');
+  const CALL2 = CALL + '\nSam: The review is slow — six to eight weeks, honestly, every single time we try.';
+  const out = finalize('analyze_transcript', { summary: 'A call — about onboarding.', findings: [finding({ name: 'Slow review — legal', summary: 'Legal — slow.', quote: 'The review is slow — six to eight weeks, honestly' })] }, ctx, tReq({ transcript: CALL2 }), ctx.text, c);
+  assert.equal(out.findings.length, 1);
+  assert.equal(out.findings[0].quote, 'The review is slow — six to eight weeks, honestly', 'the evidence is word for word');
+  assert.equal(out.findings[0].name, 'Slow review, legal');
+  assert.ok(!out.summary.includes('—'));
+  for (const [name, text] of Object.entries(SYSTEM_PROMPTS)) assert.match(text, /em dashes/, name);
 });

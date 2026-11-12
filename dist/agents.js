@@ -33,7 +33,7 @@ async function callAgent(body){
   let data=null;try{data=await res.json()}catch{}
   if(!res.ok)throw new Error(friendly(res.status,data));
   if(!data||data.ok!==true||!data.result||typeof data.result!=='object')throw new Error('The agent returned an unexpected answer.');
-  return data;
+  return {...data,result:globalThis.stripDashes?globalThis.stripDashes(data.result):data.result};
 }
 const readable=e=>e&&e.name==='TimeoutError'?'The agent took too long. Please try again.':(e&&e.message)||'The agent failed.';
 

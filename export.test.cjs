@@ -39,7 +39,7 @@ test('the Markdown export holds context, active layers with fields, links and so
   const h=load(),i=seed(h);
   const md=h.run('LibraryExport.markdown(current())');
   assert.ok(md.startsWith('# Acme <Logistics>\n'));
-  for(const w of ['Website: https://acme.test','## Company context','### Offer & products','Freight software.\nFor shippers.','## Brain layers','### Personas','#### VP Operations — high confidence','Owns delivery','**Pain points**','Slow onboarding\nManual work','Linked: use case: Faster ## Injected heading; segment: Mid-market shippers','Sources: [Persona page](https://acme.test/p)','## Knowledge notes','They pay per seat.'])assert.ok(md.includes(w),w);
+  for(const w of ['Website: https://acme.test','## Company context','### Offer & products','Freight software.\nFor shippers.','## Brain layers','### Personas','#### VP Operations (high confidence)','Owns delivery','**Pain points**','Slow onboarding\nManual work','Linked: use case: Faster ## Injected heading; segment: Mid-market shippers','Sources: [Persona page](https://acme.test/p)','## Knowledge notes','They pay per seat.'])assert.ok(md.includes(w),w);
   assert.ok(!md.includes('Hidden objection'),'switched-off items are left out by default');
   assert.ok(!md.includes('objection: Hidden'),'and so are links to them');
   assert.ok(!md.includes('javascript:'),'only http(s) links');
@@ -60,7 +60,7 @@ test('switched-off items are included only when asked',()=>{
 test('motions export with their messaging and whether each cell is current',()=>{
   const h=load(),i=seed(h);addMotion(h,i);
   let md=h.run('LibraryExport.markdown(current())');
-  for(const w of ['## Motions','### Outbound','Goal: Pilots','#### VP Operations in Mid-market shippers','Status: ready','Angle: Onboarding drags.','- Slow onboarding','- Too expensive — Show total cost','- Hi there'])assert.ok(md.includes(w),w);
+  for(const w of ['## Motions','### Outbound','Goal: Pilots','#### VP Operations in Mid-market shippers','Status: ready','Angle: Onboarding drags.','- Slow onboarding','- Too expensive: Show total cost','- Hi there'])assert.ok(md.includes(w),w);
   h.run(`Entities.applyEntity(current(),'personas',{name:'VP Operations',summary:'Changed'},{id:'${i.per}',source:{type:'manual'}})`);
   md=h.run('LibraryExport.markdown(current())');
   assert.ok(md.includes('Status: needs refresh (persona “VP Operations” changed.)'));

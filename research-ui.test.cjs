@@ -297,3 +297,14 @@ test('context text is escaped in the review panel',async()=>{
   const html=h.run('researchPanel()');
   assert.ok(html.includes('&lt;img src=x onerror=alert(1)&gt;')&&!html.includes('<img src=x'));
 });
+
+test('research results lose em dashes on arrival, urls untouched',async()=>{
+  const body=goodBody({offerings:[item({name:'Pro plan \u2014 annual',summary:'Fast \u2014 and cheap',sources:[{url:'https://example.com/a\u2014b',title:'T \u2014 U'}]})]});
+  const h=load({fetchImpl:async()=>okResponse(body)});
+  await h.run("GTMResearch.run('example.com')");
+  h.run('GTMResearch.applyAll()');
+  const o=JSON.parse(h.run("JSON.stringify(layersOf(current()).offerings.find(x=>x.name.startsWith('Pro plan')))"));
+  assert.equal(o.name,'Pro plan, annual');assert.equal(o.summary,'Fast, and cheap');
+  assert.ok(!(o.name+o.summary+o.details).includes('\u2014'),'the AI-written fields are plain');
+  assert.equal(o.sources[0].url,'https://example.com/a%E2%80%94b','urls are only normalised, never dash-stripped');assert.equal(o.sources[0].title,'T \u2014 U','third-party page titles stay as published');
+});

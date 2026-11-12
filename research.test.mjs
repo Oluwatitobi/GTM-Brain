@@ -286,3 +286,13 @@ test('the prompt explains the new layers and lists every field key for the model
   for (const w of ['objections:', 'alternatives:', 'references:', 'Structured fields']) assert.ok(SYSTEM_PROMPT.includes(w), w);
   for (const [layer, keys] of Object.entries(lib.LAYER_FIELDS)) assert.ok(SYSTEM_PROMPT.includes(`- ${layer}: ${keys.join(', ')}`), layer);
 });
+
+test('research answers lose em dashes, keep urls and titles, and the prompt asks for plain wording', () => {
+  const r = finalizeResearch(raw({ company_summary: 'A company — mid-market.', offerings: [item({ name: 'Pro plan — annual', summary: 'Fast — and cheap', details: 'It takes 6–8 weeks' })], gaps: ['No pricing — found'] }), sources, NOW, newId);
+  const text = JSON.stringify(r.layers);
+  assert.ok(!text.includes('—') && !JSON.stringify(r.gaps).includes('—') && !r.summary.includes('—'));
+  assert.equal(r.layers.offerings[0].name, 'Pro plan, annual');
+  assert.equal(r.layers.offerings[0].details, 'It takes 6–8 weeks');
+  assert.equal(r.layers.offerings[0].sources[0].title, 'Home');
+  assert.match(lib.SYSTEM_PROMPT, /em dashes/);
+});

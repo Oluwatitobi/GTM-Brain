@@ -139,3 +139,13 @@ test('form choices are remembered, clamped and sent as typed',async()=>{
   const b=JSON.parse(h.calls[0].opts.body);
   assert.equal(b.tone,'Warm');assert.equal(b.emails,4,'clamped to 4');assert.equal(b.goal.length,300);assert.equal(b.research,false);
 });
+
+test('agent answers lose their em dashes when they arrive, before anything is shown or saved',async()=>{
+  const body=qualifyBody();body.result.summary='Runs 12 depots \u2014 struggles with onboarding.';body.result.reasons[0].point='Onboarding \u2014 pain';body.result.reasons[0].refs[0].id='p\u20141';
+  const h=load({fetchImpl:async()=>okResponse(body)});h.html();
+  await h.run("AgentsUI.run('qualify_company')");
+  const html=h.html();
+  assert.ok(!html.includes('\u2014'));
+  assert.ok(html.includes('Runs 12 depots, struggles with onboarding.')&&html.includes('Onboarding, pain'));
+  assert.equal(h.run('AgentsUI.state.result.reasons[0].refs[0].id'),'p\u20141','ids are never rewritten');
+});

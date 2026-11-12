@@ -178,5 +178,15 @@ function restoreRevision(c,revId,opts={}){
 }
 
 globalThis.ENTITY_SPECS=SPECS;
+/** AI answers read plainly: em dashes (and spaced en dashes) become commas. Quotes, ids, urls and titles stay as they were. Mirrors the server. */
+const KEEP_KEYS=new Set(['quote','id','url','title']);
+const noDashes=t=>t.replace(/\s*\u2014\s*|\s+\u2013\s+/g,', ').replace(/^,\s+/,'');
+function stripDashes(v,key){
+  if(typeof v==='string')return KEEP_KEYS.has(key)?v:noDashes(v);
+  if(Array.isArray(v))return v.map(x=>stripDashes(x,key));
+  if(v&&typeof v==='object')return Object.fromEntries(Object.entries(v).map(([k,x])=>[k,stripDashes(x,k)]));
+  return v;
+}
+globalThis.stripDashes=stripDashes;
 globalThis.Entities={SPECS,CONF,linksOf,applyEntity,removeEntity,toggleEntity,setLinks,addSuggestion,acceptSuggestion,rejectSuggestion,pendingSuggestions,restoreRevision,recordRevision,refineData,find,snap,MAX_REVISIONS};
 })();

@@ -78,6 +78,7 @@ async function run(website){
     let body=null;try{body=await res.json()}catch{}
     if(!res.ok)throw new Error(friendly(res.status,body));
     if(!shapeOk(body))throw new Error('The research service returned an unexpected answer.');
+    if(globalThis.stripDashes)body=globalThis.stripDashes(body);
     if(db!==ref||!db.companies.some(x=>x.id===c.id)){state=null;redraw();return toast('The workspace changed while researching, so the results were discarded.')}
     state={status:'review',website:site,companyId:c.id,dbRef:ref,picked:new Set(),result:{summary:clip(body.summary,2000),gaps:(Array.isArray(body.gaps)?body.gaps:[]).map(g=>clip(g,300)).filter(Boolean).slice(0,10),dropped:Number(body.dropped)||0,layers:clean(body.layers),context:cleanContext(body.context),sources:(Array.isArray(body.sources)?body.sources:[]).map(s=>({url:safeUrl(s&&s.url),title:clip(s&&s.title,200),kind:KINDS[s&&s.kind]?s.kind:''})).filter(s=>s.url).slice(0,30)}};
     state.picked=new Set(selectableIds(c));

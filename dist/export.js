@@ -33,7 +33,7 @@ function markdown(c,opts={}){
     const items=itemsOf(c,k,off);if(!items.length)continue;
     layerBlocks.push('### '+SPECS[k].label,'');
     for(const i of items){
-      layerBlocks.push('#### '+oneLine(i.name)+(i.active===false?' (switched off)':'')+(i.confidence?` — ${i.confidence} confidence`:''),'');
+      layerBlocks.push('#### '+oneLine(i.name)+(i.active===false?' (switched off)':'')+(i.confidence?` (${i.confidence} confidence)`:''),'');
       if(block(i.summary))layerBlocks.push(block(i.summary),'');
       if(block(i.details))layerBlocks.push(block(i.details),'');
       for(const [fk,label] of SPECS[k].fields){const v=block((i.fields||{})[fk]);if(v)layerBlocks.push(`**${label}**`,'',v,'')}
@@ -55,7 +55,7 @@ function markdown(c,opts={}){
       const k=cell.content||{},list=(t,a)=>a&&a.length?[`**${t}**`,'',...a.map(x=>'- '+oneLine(x)),'']:[];
       motionBlocks.push(`#### ${nameOf(c,'personas',cell.personaId)} in ${nameOf(c,'segments',cell.segmentId)}`,'',`Status: ${statusText(st)}${st.state==='stale'?' ('+st.reasons.slice(0,3).join(' ')+')':''}`,'');
       if(k.angle)motionBlocks.push('Angle: '+oneLine(k.angle),'');
-      motionBlocks.push(...list('Pains',(k.pains||[]).map(x=>x.point)),...list('Value',(k.value_props||[]).map(x=>x.point)),...list('Proof',(k.proof||[]).map(x=>x.point)),...list('Objections',(k.objections||[]).map(x=>x.objection+' — '+x.response)),...list('Opening lines',k.openers),...list('Discovery questions',k.discovery_questions));
+      motionBlocks.push(...list('Pains',(k.pains||[]).map(x=>x.point)),...list('Value',(k.value_props||[]).map(x=>x.point)),...list('Proof',(k.proof||[]).map(x=>x.point)),...list('Objections',(k.objections||[]).map(x=>x.objection+': '+x.response)),...list('Opening lines',k.openers),...list('Discovery questions',k.discovery_questions));
     }
   }
   if(motionBlocks.length)out.push('## Motions','',...motionBlocks);
