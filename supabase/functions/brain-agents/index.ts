@@ -11,7 +11,7 @@
 import Anthropic from 'npm:@anthropic-ai/sdk@1.6.0';
 import { createClient } from 'npm:@supabase/supabase-js@2.119.0';
 import {
-  InputError, MAX_SITE_CHARS, SCHEMAS, SYSTEM_PROMPTS, buildBrainContext, buildUserPrompt, cellInputs, clip, finalize, focusText, normalizeDomain,
+  InputError, MAX_SITE_CHARS, describeFailure, SCHEMAS, SYSTEM_PROMPTS, buildBrainContext, buildUserPrompt, cellInputs, clip, finalize, focusText, normalizeDomain,
   parseModelJson, parseRequest, pickCompany, pickProspect, prospectText,
 } from './lib.ts';
 
@@ -111,6 +111,6 @@ Deno.serve(async (req) => {
     console.error('brain-agents failed', e);
     if (runId) await admin.from('agent_runs').update({ status: 'failed', error: clip(String((e as Error)?.message ?? e), 300), finished_at: new Date().toISOString() }).eq('id', runId);
     if (e instanceof InputError) return json(400, { error: e.message });
-    return json(502, { error: 'The agent failed. Please try again.' });
+    return json(502, { error: describeFailure(e) || 'The agent failed. Please try again.' });
   }
 });

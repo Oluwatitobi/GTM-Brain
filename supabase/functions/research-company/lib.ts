@@ -247,6 +247,34 @@ export function stripDashes<T>(value: T, key = ''): T {
   return value;
 }
 
+/** Messages we throw ourselves that are safe and useful to show as they are. */
+const OWN_SAFE_MESSAGES = [/^Could not read the company website/, /^Research ran out of time/, /^The research model declined/, /^The research answer was cut off/, /^Ran out of time/, /^The model declined/, /^The answer was cut off/, /^The agent returned an unreadable answer/];
+/**
+ * A specific, safe reason for a failure, or '' when it is not one we recognise. It never includes keys, URLs or raw upstream
+ * text, so it can be shown to the signed-in user. The full error stays in the function logs and the run record.
+ */
+export function describeFailure(e: unknown): string {
+  const err = (e ?? {}) as { status?: unknown; name?: unknown; message?: unknown };
+  const msg = String(err.message ?? '');
+  const status = typeof err.status === 'number' ? err.status : 0;
+  if (OWN_SAFE_MESSAGES.some(re => re.test(msg))) return msg;
+  const fc = /^Firecrawl (\/[a-z]+) returned (\d{3})/.exec(msg);
+  if (fc) {
+    const code = Number(fc[2]);
+    if (code === 401 || code === 403) return 'The web reading service (Firecrawl) rejected the server\'s API key. Check FIRECRAWL_API_KEY.';
+    if (code === 402) return 'The web reading service (Firecrawl) is out of credits.';
+    if (code === 429) return 'The web reading service (Firecrawl) is rate limiting requests. Try again in a minute.';
+    return 'The web reading service (Firecrawl) returned an error (' + code + '). Try again in a minute.';
+  }
+  if (/credit balance|out of credit|billing|insufficient (funds|credit)/i.test(msg)) return 'The AI account is out of credit. Add credit, then try again.';
+  if (status === 401 || status === 403) return 'The AI service rejected the server\'s API key. Check ANTHROPIC_API_KEY.';
+  if (status === 404 && /model/i.test(msg)) return 'The AI model name is not available to this key. Check ANTHROPIC_MODEL.';
+  if (status === 429) return 'The AI service is rate limiting requests. Try again in a minute.';
+  if (status >= 500 || status === 529) return 'The AI service is temporarily unavailable. Try again in a minute.';
+  if (String(err.name ?? '') === 'TimeoutError' || /timed? ?out|timeout/i.test(msg)) return 'This took too long and was stopped. Try again, or try a smaller site.';
+  return '';
+}
+
 export function parseModelJson(text: string): unknown {
   try { return JSON.parse(text); } catch { /* fall through */ }
   const a = text.indexOf('{'), b = text.lastIndexOf('}');

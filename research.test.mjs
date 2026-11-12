@@ -323,3 +323,22 @@ test('the company\'s own comparison pages are worth reading, and the model is to
   assert.match(SYSTEM_PROMPT, /No competitors were named in the sources/);
   assert.match(SYSTEM_PROMPT, /Do not invent rivals/);
 });
+
+test('failures are described safely and specifically, and never echo what the upstream said', () => {
+  const d = lib.describeFailure;
+  const api = (status, message, name = 'Error') => Object.assign(new Error(message), { status, name });
+  assert.match(d(api(401, '401 {"error":{"message":"invalid x-api-key sk-ant-SECRET123"}}')), /rejected the server's API key.*ANTHROPIC_API_KEY/);
+  assert.ok(!d(api(401, 'invalid x-api-key sk-ant-SECRET123')).includes('SECRET'));
+  assert.match(d(api(400, '400 {"error":{"message":"Your credit balance is too low to access the Anthropic API"}}')), /out of credit/);
+  assert.match(d(api(429, 'rate limited')), /rate limiting/);
+  assert.match(d(api(529, 'overloaded')), /temporarily unavailable/);
+  assert.match(d(api(404, 'model: claude-nope not found')), /ANTHROPIC_MODEL/);
+  assert.match(d(api(0, 'Request timed out.', 'APIConnectionTimeoutError')), /took too long/);
+  assert.match(d(Object.assign(new Error('The operation was aborted'), { name: 'TimeoutError' })), /took too long/);
+  assert.match(d(new Error('Firecrawl /scrape returned 401')), /Firecrawl\) rejected.*FIRECRAWL_API_KEY/);
+  assert.match(d(new Error('Firecrawl /map returned 402')), /Firecrawl\) is out of credits/);
+  assert.match(d(new Error('Firecrawl /search returned 429')), /rate limiting/);
+  assert.match(d(new Error('Firecrawl /scrape returned 500')), /returned an error \(500\)/);
+  for (const own of ['Could not read the company website.', 'Research ran out of time before the analysis step.', 'The research model declined this request.', 'The research answer was cut off. Try again.']) assert.equal(d(new Error(own)), own);
+  for (const unknown of [new Error('upstream exploded: secret-internal-host:5432'), 'weird', null, undefined, {}]) assert.equal(d(unknown), '', String(unknown));
+});

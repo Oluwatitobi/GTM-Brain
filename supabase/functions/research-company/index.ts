@@ -10,7 +10,7 @@
 import Anthropic from 'npm:@anthropic-ai/sdk@1.6.0';
 import { createClient } from 'npm:@supabase/supabase-js@2.119.0';
 import {
-  ConfigError, InputError, OUTPUT_SCHEMA, SYSTEM_PROMPT, buildUserPrompt, clip, finalizeResearch,
+  ConfigError, InputError, OUTPUT_SCHEMA, SYSTEM_PROMPT, buildUserPrompt, clip, describeFailure, finalizeResearch,
   normalizeDomain, numberSources, parseModelJson, parseSearchResults, parseTregCalls, pickPages,
   pickWebResults, searchQueries,
 } from './lib.ts';
@@ -178,6 +178,6 @@ Deno.serve(async (req) => {
     }
     if (e instanceof InputError) return json(400, { error: e.message });
     if (e instanceof ConfigError) return json(500, { error: 'Research is not configured on the server yet.' });
-    return json(502, { error: 'Research failed. Please try again.' });
+    return json(502, { error: describeFailure(e) || 'Research failed. Please try again.' });
   }
 });

@@ -366,3 +366,16 @@ test('agent answers lose their dashes but keep quotes verbatim, and every prompt
   assert.ok(!out.summary.includes('—'));
   for (const [name, text] of Object.entries(SYSTEM_PROMPTS)) assert.match(text, /em dashes/, name);
 });
+
+test('agent failures are described safely and specifically, and unknown ones stay generic', () => {
+  const d = lib.describeFailure, api = (status, message) => Object.assign(new Error(message), { status });
+  assert.match(d(api(401, 'invalid x-api-key sk-ant-SECRET')), /ANTHROPIC_API_KEY/);
+  assert.ok(!d(api(401, 'invalid x-api-key sk-ant-SECRET')).includes('SECRET'));
+  assert.match(d(api(400, 'Your credit balance is too low')), /out of credit/);
+  assert.match(d(api(429, 'slow down')), /rate limiting/);
+  assert.match(d(api(500, 'boom')), /temporarily unavailable/);
+  assert.match(d(new Error('Ran out of time before the analysis step.')), /Ran out of time/);
+  assert.equal(d(new Error('The model declined this request.')), 'The model declined this request.');
+  assert.equal(d(new Error('upstream exploded: secret-internal-host:5432')), '');
+  assert.ok(!d(new Error('Firecrawl /scrape returned 401')).includes('Firecrawl'), 'the agents do not talk about Firecrawl');
+});
