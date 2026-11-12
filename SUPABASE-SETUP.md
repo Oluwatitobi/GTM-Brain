@@ -60,7 +60,7 @@ Validation: `npm test` covers the logic and the in-app flow with a mocked functi
 
 ## Connect other tools (MCP server, read-only)
 
-`supabase/functions/brain-mcp` lets other tools read the signed-in user's GTM Brain over MCP (the Model Context Protocol): Claude Code, Cursor, Codex, or any agent or HTTP tool that can send a request header. It is read-only. Nine tools: `get_context_pack` (a ready-to-use text pack for writing outreach), `get_company_context`, `get_layers`, `search_brain`, `list_companies`, `list_prospects`, `get_prospect`, `list_knowledge_notes` and `get_knowledge_note`. Drafts and the activity log are never exposed, and there are no write tools.
+`supabase/functions/brain-mcp` lets other tools read the signed-in user's GTM Brain over MCP (the Model Context Protocol): Claude Code, Cursor, Codex, or any agent or HTTP tool that can send a request header. It is read-only. Fourteen tools: `get_context_pack` (a ready-to-use text pack for writing outreach), `get_company_context`, `get_layers` (with structured fields and links), `search_brain`, `list_companies`, `list_prospects`, `get_prospect`, `list_knowledge_notes`, `get_knowledge_note`, and five for the Octave-style features: `list_motions`, `get_motion` and `find_motion_icp` (messaging for a persona in a segment, each cell marked ready or needs refresh, with the reasons), `list_suggestions` (proposed changes waiting for review, with their evidence) and `list_changes` (recent changes, without the old and new text). Drafts and the activity log are never exposed, and there are no write tools. The server version is 1.1.0; redeploy `brain-mcp` to get the new tools.
 
 1. Run `supabase/migrations/20261111160000_mcp_tokens.sql` in the SQL Editor. It adds a token table, in which only a hash of each token is stored, and four functions.
 2. Deploy the function **with JWT checking turned off**. Callers send their own access token, not a Supabase sign-in token, so the gateway must not require one. The function checks the token itself. No new secrets are needed.
@@ -81,3 +81,33 @@ How it stays private: a token maps to one user, and the function reads only that
 Limits of this version: the claude.ai and ChatGPT web connectors need a sign-in (OAuth) flow that this version does not provide, so use tools that accept an access-token header. It answers single requests only (no streaming or sessions), and it has no rate limit yet.
 
 Validation: `npm test` covers the protocol, every tool, and the in-app panel. `supabase/tests/mcp_tokens_isolation.sql` checks the token isolation, and it passed on a local PostgreSQL 16 with a stand-in for Supabase's roles. Their other two SQL tests could not run there because a migration calls `public.gtm_workspace_is_quarantined()`, which no migration in this repository defines. The function was run locally over HTTP with a stand-in database client. It has not been deployed to a real Supabase project yet.
+
+## Brain agents (Edge Function)
+
+`supabase/functions/brain-agents` is the function behind four things in **Brain layers**:
+
+- **Agents** tab: *Check fit*, *Write sequence* and *Prep call* for a prospect.
+- **Motions** tab: a messaging cell for each persona and segment, built from the brain items they rely on. The app records which items (and which version of each) a cell was built from, so it can say when a cell is out of date and why.
+- **From calls** tab: paste a call transcript and get proposed brain updates. Each carries a quote the server has checked really appears in the transcript, and lands in **Suggestions**, never straight in the brain.
+- Every answer cites brain items that exist; references to anything else are dropped, and figures that are not in the brain or the prospect's details are flagged.
+
+The function reads the signed-in user's saved brain on the server (it never trusts brain text sent from the browser) and calls Claude. Transcripts are used for the request and are not stored or logged.
+
+1. Run both migrations in the SQL Editor, in this order: `supabase/migrations/20261112090000_agent_runs.sql` (the per-user daily limit that protects your API spend) and `supabase/migrations/20261112090100_hide_run_errors.sql` (stops signed-in users reading the internal error text of runs, including research runs).
+2. Secrets: `ANTHROPIC_API_KEY` is required. `FIRECRAWL_API_KEY` is optional and lets *Check fit*, *Write sequence* and *Prep call* read the prospect's website. These are the same secrets research uses, so nothing new is needed if research already works. Never paste keys into chat.
+3. Deploy with normal JWT checking (signed-in users only):
+
+   ```bash
+   supabase functions deploy brain-agents --project-ref <project-ref>
+   ```
+
+4. Redeploy `brain-mcp` so connected tools can read motions, suggestions and changes.
+5. Republish the site (the new tabs are in `dist/`).
+
+Settings (optional): `AGENT_DAILY_LIMIT` (runs per user per 24 hours, default 40; each fit check, sequence, call prep, cell or transcript counts as one) and `ANTHROPIC_MODEL`.
+
+Validation: `npm test` covers the logic, every in-app flow with a mocked function, the staleness rules (the browser, the agents function and the MCP server are checked against each other), and the Markdown and JSON export. The function was run over HTTP under Deno with stand-ins for Supabase and Anthropic, and `supabase/tests/agent_runs_limit.sql` passed on a local PostgreSQL 16 with a stand-in for Supabase's roles. It has not been run against a real Supabase project, the real Anthropic API or Firecrawl. A cell or a sequence takes roughly half a minute with a real model; that timing has not been measured against Supabase's 150 second request limit.
+
+## Export
+
+**Brain layers > Export** downloads the brain as Markdown (readable by people and pasteable into any AI tool) or JSON (for other systems): company context, active layers with fields, links and sources, motions with their messaging, and knowledge notes. Prospects, email drafts, activity, change history and suggestions are never included. Items you switched off are left out unless you tick the box.

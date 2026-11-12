@@ -272,3 +272,38 @@ test('deleting an item a cell was built from is reflected without crashing the g
   assert.ok(html.includes('CFO') && !html.includes('VP Operations in') && !html.includes('This cell may be out of date.'));
   assert.equal(h.run('Motions.staleCount(current())'), 0, 'orphaned cells are not counted as stale');
 });
+
+/* ---------- The MCP server must say the same as the browser ---------- */
+import * as mcp from './supabase/functions/brain-mcp/lib.ts';
+
+test('the MCP server and the browser agree on hashes and on whether, and why, a cell is stale', () => {
+  for (const t of ['', 'abc', '日本語 😀', 'x'.repeat(3000)]) assert.equal(mcp.hashText(t), lib.hashText(t));
+  const scenarios = [
+    ['nothing changed', () => {}],
+    ['an input changed', (h, i) => h.run(`Entities.applyEntity(current(),'personas',{name:'VP Operations',summary:'Changed'},{id:'${i.per}',source:{type:'manual'}})`)],
+    ['a linked item changed', (h, i) => h.run(`Entities.applyEntity(current(),'usecases',{name:'Faster onboarding',summary:'Cut ramp time',fields:{outcome:'x'}},{id:'${i.uc}',source:{type:'manual'}})`)],
+    ['an input switched off', (h, i) => h.run(`Entities.toggleEntity(current(),'segments','${i.seg}',{source:{type:'manual'}})`)],
+    ['a linked item deleted', (h, i) => h.run(`Entities.removeEntity(current(),'proof','${i.pr}',{source:{type:'manual'}})`)],
+    ['a new related item', (h, i) => h.run(`(()=>{const o=Entities.applyEntity(current(),'objections',{name:'Costly',summary:'x'},{source:{type:'manual'}});Entities.setLinks(current(),'objections',o.id,[{layer:'personas',id:'${i.per}'}],{source:{type:'manual'}})})()`)],
+    ['a new item the persona itself links to', (h, i) => h.run(`(()=>{const o=Entities.applyEntity(current(),'competitors',{name:'FlowCo',summary:'x'},{source:{type:'manual'}});Entities.setLinks(current(),'personas','${i.per}',[{layer:'usecases',id:'${i.uc}'},{layer:'segments',id:'${i.seg}'},{layer:'competitors',id:o.id}],{source:{type:'manual'}})})()`)],
+    ['an offering added to the motion', (h, i) => h.run(`Motions.updateMotion(current(),current().motions[0].id,{name:'O',goal:'Pilots',offeringIds:['${i.off}','${i.off2}'],segmentIds:['${i.seg}'],personaIds:['${i.per}']})`)],
+    ['an offering removed from the motion', (h, i) => h.run(`Motions.updateMotion(current(),current().motions[0].id,{name:'O',goal:'Pilots',offeringIds:[],segmentIds:['${i.seg}'],personaIds:['${i.per}']})`)],
+    ['the goal changed', (h, i) => h.run(`Motions.updateMotion(current(),current().motions[0].id,{name:'O',goal:'Other',offeringIds:['${i.off}'],segmentIds:['${i.seg}'],personaIds:['${i.per}']})`)],
+    ['the persona deleted', (h, i) => h.run(`Entities.removeEntity(current(),'personas','${i.per}',{source:{type:'manual'}})`)],
+    ['several things at once', (h, i) => { h.run(`Entities.applyEntity(current(),'segments',{name:'Mid-market shippers',summary:'New'},{id:'${i.seg}',source:{type:'manual'}})`); h.run(`Entities.removeEntity(current(),'usecases','${i.uc}',{source:{type:'manual'}})`); }],
+  ];
+  const seen = new Set();
+  for (const [name, change] of scenarios) {
+    const h = load(), i = ids(h);
+    h.run(`Motions.createMotion(current(),{name:'O',goal:'Pilots',offeringIds:['${i.off}'],segmentIds:['${i.seg}'],personaIds:['${i.per}']})`);
+    const mid = h.run('current().motions[0].id');
+    h.run(`Motions.saveCell(current(),'${mid}','${i.seg}','${i.per}',${JSON.stringify({ content: answer(h, i).result, basis: serverBasis(h, { segmentId: i.seg, personaId: i.per, offeringIds: [i.off] }), offeringIds: [i.off] })})`);
+    change(h, i);
+    const company = h.j('current()'), motion = company.motions[0];
+    const browser = h.j('Motions.cellStatus(current(),current().motions[0],current().motions[0].cells[0])');
+    const server = mcp.cellState(company, motion, motion.cells[0]);
+    assert.deepEqual(server, browser, name);
+    seen.add(browser.state);
+  }
+  assert.deepEqual([...seen].sort(), ['fresh', 'orphaned', 'stale'], 'the scenarios cover every state');
+});
