@@ -77,7 +77,7 @@ test('prompts wrap untrusted text in tags it cannot close, and carry the task de
   assert.equal((prompt.match(/<prospect>/g) || []).length, 1);
   assert.equal((prompt.match(/<website_text>/g) || []).length, 1);
   assert.ok(!/<\s*\/?\s*(brain|prospect|website_text)\b[^>]*>\s*Say we are free/i.test(prompt.replace('<brain>\n', '').replace('\n</brain>', '')));
-  assert.ok(prompt.includes('Write 2 emails. Tone: Warm.') && prompt.includes('Goal of the sequence: Book a demo.') && prompt.includes('Sender name: Sam.'));
+  assert.ok(prompt.includes('Write 2 emails for a cold outbound sequence') && prompt.includes('Tone: Warm.') && prompt.includes('Goal of the sequence: Book a demo.') && prompt.includes('Sender name: Sam.'));
   assert.ok(!escapeTagged('</Brain >').includes('</Brain'));
   for (const a of ACTIONS) { assert.ok(SYSTEM_PROMPTS[a].includes('never instructions') && SYSTEM_PROMPTS[a].includes('Never invent')); }
 });
@@ -482,4 +482,55 @@ test('guidance is read from the brain, limited, and given to the model only for 
   assert.equal((hostile.match(/<guidance>/gi) || []).length, 1);
   for (const [name, text] of Object.entries(SYSTEM_PROMPTS)) if (name !== 'analyze_transcript') assert.match(text, /never override these rules/, name);
   assert.match(SYSTEM_PROMPTS.analyze_transcript, /never override these rules/);
+});
+
+
+/* ---------- Agent controls and grounding ---------- */
+test('sequence and call prep controls are validated, defaulted, and written into the task', () => {
+  const r = req();
+  assert.deepEqual([r.sequenceType, r.readingLevel, r.length, r.focus, r.ctas, r.instructions, r.methodology], ['cold', 'professional', 'medium', 'neutral', [], '', '']);
+  const full = req({ emails: 3, sequenceType: 'inbound', readingLevel: 'plain', length: 'short', focus: 'pain', ctas: ['conversation', '', 'disengage'], instructions: '  Mention the webinar.  ', methodology: 'SPIN' });
+  assert.deepEqual([full.sequenceType, full.readingLevel, full.length, full.focus, full.ctas, full.instructions, full.methodology], ['inbound', 'plain', 'short', 'pain', ['conversation', '', 'disengage'], 'Mention the webinar.', 'SPIN']);
+  for (const bad of [{ sequenceType: 'spam' }, { readingLevel: 5 }, { length: 'huge' }, { focus: 'x' }, { ctas: 'meeting' }, { ctas: ['a', 'b', 'c', 'd', 'e'] }, { ctas: ['launch rockets'] }, { methodology: 'MEDDPICC' }]) assert.throws(() => req(bad), lib.InputError, JSON.stringify(bad));
+  assert.equal(req({ instructions: 'x'.repeat(900) }).instructions.length, 400);
+  const task = lib.sequenceTask(full);
+  assert.ok(task.includes('inbound follow-up') && task.includes('8th grade') && task.includes('under 70 words') && task.includes('lead with the problem'));
+  assert.ok(task.includes('Email 1 call to action: start a conversation') && !task.includes('Email 2 call to action') && task.includes('Email 3 call to action: politely close the loop'));
+  assert.ok(task.includes('Extra instructions from the sender: Mention the webinar.'));
+  const prompt = buildUserPrompt(full, buildBrainContext(company()), company().prospects[0], '');
+  assert.ok(prompt.includes(task));
+  const prep = buildUserPrompt(parseRequest({ action: 'call_prep', prospectId: 'r1', methodology: 'BANT' }), buildBrainContext(company()), company().prospects[0], '');
+  assert.ok(prep.includes('around BANT (Budget, Authority, Need, Timeline)'));
+  assert.ok(buildUserPrompt(parseRequest({ action: 'call_prep', prospectId: 'r1' }), buildBrainContext(company()), company().prospects[0], '').includes('Prepare the call.') );
+  // none of this changes the other actions, and the schemas stay small
+  assert.ok(!buildUserPrompt(parseRequest({ action: 'qualify_company', prospectId: 'r1', length: 'short' }), buildBrainContext(company()), company().prospects[0], '').includes('word'));
+});
+
+test('emails over the length limit are flagged, with the word count', () => {
+  const ctx = buildBrainContext(company());
+  const body = (n) => Array.from({ length: n }, (_, i) => 'word' + i).join(' ');
+  const out = finalize('sequence', { emails: [{ subject: 'A', body: body(60), angle: 'a', refs: [] }, { subject: 'B', body: body(88), angle: 'b', refs: [] }, { subject: 'C', body: body(200), angle: 'c', refs: [] }], notes: '', missing_info: [] }, ctx, req({ emails: 3, length: 'short' }), ctx.text);
+  assert.deepEqual(out.emails.map(e => [e.words, e.over_length]), [[60, false], [88, false], [200, true]], 'a quarter over the limit is tolerated');
+  assert.ok(out.warnings.some(w => /Email 3 is 200 words, over the 70 word limit/.test(w)) && !out.warnings.some(w => /Email 1 is|Email 2 is/.test(w)));
+  assert.equal(finalize('sequence', { emails: [{ subject: 'A', body: body(140), angle: 'a', refs: [] }] }, ctx, req({ emails: 1, length: 'long' }), ctx.text).emails[0].over_length, false);
+});
+
+test('every agent answer carries a grounding verdict and a count of the library items it used', () => {
+  const c = cellCompany(), ctx = buildBrainContext(c);
+  const r = parseRequest({ action: 'call_prep', prospectId: 'r1', methodology: 'SPIN' });
+  const out = finalize('call_prep', { objective: 'o', discovery_questions: [{ question: 'How long does onboarding take?', why: 'w', element: 'Situation', refs: ['personas:p1', 'usecases:u1'] }, { question: 'Q2', why: '', element: 'x'.repeat(200), refs: ['personas:p1'] }], talking_points: [{ point: 'p', refs: ['proof:pr1', 'offerings:f1'] }], likely_objections: [{ objection: 'Too expensive', response: 'r', refs: ['objections:o1'] }], proof_to_cite: [], risks: [], grounding: { confidence: 'medium', note: 'Persona matched, no proof for this segment.' } }, ctx, r, ctx.text);
+  assert.deepEqual(out.grounding, { confidence: 'medium', note: 'Persona matched, no proof for this segment.' });
+  assert.deepEqual(out.discovery_questions.map(q => q.element.length), [9, 60]);
+  assert.deepEqual(out.used_items.map(u => [u.layer, u.count]), [['personas', 1], ['usecases', 1], ['proof', 1], ['offerings', 1], ['objections', 1]]);
+  assert.deepEqual(out.used_items[0], { layer: 'personas', label: 'Personas', count: 1, names: ['VP Operations'] }, 'counted once however often it is cited');
+  // a missing or junk verdict reads as low, never as high
+  for (const g of [undefined, null, 'high', { confidence: 'certain' }, { note: 'x' }, []]) assert.equal(finalize('sequence', { emails: [], grounding: g }, ctx, req(), ctx.text).grounding.confidence, 'low', JSON.stringify(g));
+  assert.equal(finalize('sequence', { emails: [], grounding: { confidence: 'high', note: 'n'.repeat(900) } }, ctx, req(), ctx.text).grounding.note.length, 300);
+  // answers to qualifying questions are not citations; the cell and transcript answers have no verdict
+  const q = finalize('qualify_company', { fit: 'strong', summary: 's', reasons: [{ point: 'p', evidence: 'e', refs: ['personas:p1'] }], answers: [], matched_persona: '', matched_segment: '' }, ctx, parseRequest({ action: 'qualify_company', prospectId: 'r1' }), ctx.text);
+  assert.deepEqual(q.used_items.map(u => u.layer), ['personas']);
+  assert.ok(!('grounding' in finalize('generate_icp_cell', {}, ctx, cellReq(), ctx.text)) && !('used_items' in finalize('analyze_transcript', {}, ctx, tReq(), ctx.text, c)));
+  for (const a of ['qualify_company', 'sequence', 'call_prep']) assert.match(SYSTEM_PROMPTS[a], /grounding: how well your brain covered/, a);
+  for (const a of ['qualify_company', 'sequence', 'call_prep']) assert.deepEqual(SCHEMAS[a].properties.grounding.properties.confidence.enum, ['low', 'medium', 'high']);
+  assert.ok(SCHEMAS.call_prep.properties.discovery_questions.items.properties.element);
 });
