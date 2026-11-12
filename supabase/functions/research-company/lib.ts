@@ -1,7 +1,15 @@
 // Pure logic for the research-company Edge Function. No network, no Deno APIs, no imports,
 // so it can be unit tested in Node (see research.test.mjs).
 
-export const LAYER_KEYS = ['offerings', 'segments', 'personas', 'usecases', 'competitors', 'proof', 'triggers'] as const;
+export const LAYER_KEYS = ['offerings', 'segments', 'personas', 'usecases', 'objections', 'competitors', 'alternatives', 'proof', 'references', 'triggers'] as const;
+/** Structured fields per layer. Must stay identical to ENTITY_SPECS in dist/entities.js (a test checks it). */
+export const LAYER_FIELDS: Record<string, string[]> = {
+  offerings: ['features', 'pricing'], segments: ['firmographics', 'priorities'],
+  personas: ['kind', 'pains', 'goals', 'responsibilities', 'messaging', 'questions'],
+  usecases: ['problem', 'outcome', 'how'], objections: ['response', 'reframe', 'evidence'],
+  competitors: ['strengths', 'weaknesses', 'counter'], alternatives: ['why', 'gap'],
+  proof: ['metric', 'customer', 'context'], references: ['customer', 'story', 'permission'], triggers: ['signal', 'timing'],
+};
 export type LayerKey = typeof LAYER_KEYS[number];
 export type Confidence = 'high' | 'medium' | 'low';
 export const CONTEXT_KEYS = ['offer', 'icp', 'positioning', 'proof', 'voice', 'competitors'] as const;
@@ -12,7 +20,7 @@ export interface Source { id: string; url: string; title: string; text: string; 
 export interface ContextField { text: string; sources: { url: string; title: string }[] }
 export interface WebResult { url: string; title: string; text: string }
 export interface LayerItem {
-  id: string; name: string; summary: string; details: string; confidence: Confidence;
+  id: string; name: string; summary: string; details: string; confidence: Confidence; fields: Record<string, string>;
   sources: { url: string; title: string }[]; active: true; origin: 'research'; updated: string;
 }
 export interface ResearchResult {
@@ -23,7 +31,7 @@ export interface TregCall { id: string; query: Record<string, string> }
 export class InputError extends Error {}
 export class ConfigError extends Error {}
 
-export const MAX_ITEMS_PER_LAYER = 5;
+export const MAX_ITEMS_PER_LAYER = 4;
 export const MAX_CONTEXT_CHARS = 1500;
 const MAX_WEB_CHARS = 4000;
 const MAX_PAGE_CHARS = 14000;
@@ -127,7 +135,13 @@ Layers:
 - usecases: scenarios in which customers use the offerings.
 - competitors: named alternatives, or the status quo the company positions against.
 - proof: named customers, quantified results, quotes, awards and certifications.
-- triggers: events or conditions that make a company ready to buy, such as hiring, growth, regulation or migrations.`;
+- objections: pushback buyers raise, and how the sources suggest responding.
+- alternatives: other ways buyers solve the problem, including doing nothing, spreadsheets or building in house.
+- references: named customers that appear to be willing to be referenced, with their story.
+- triggers: events or conditions that make a company ready to buy, such as hiring, growth, regulation or migrations.
+
+Structured fields: for each item you may add fields, a list of {key, value} pairs, using only these keys for its layer. Fill only what the sources support and leave the rest out.
+${Object.entries(LAYER_FIELDS).map(([k, f]) => `- ${k}: ${f.join(', ')}${k === 'personas' ? ' (kind is "buyer" or "user")' : ''}`).join('\n')}`;
 
 const layerSchema = {
   type: 'array',
@@ -138,9 +152,10 @@ const layerSchema = {
       summary: { type: 'string' },
       details: { type: 'string' },
       confidence: { type: 'string', enum: ['high', 'medium', 'low'] },
+      fields: { type: 'array', items: { type: 'object', properties: { key: { type: 'string' }, value: { type: 'string' } }, required: ['key', 'value'], additionalProperties: false } },
       source_ids: { type: 'array', items: { type: 'string' } },
     },
-    required: ['name', 'summary', 'details', 'confidence', 'source_ids'],
+    required: ['name', 'summary', 'details', 'confidence', 'fields', 'source_ids'],
     additionalProperties: false,
   },
 };
@@ -201,6 +216,20 @@ export function parseModelJson(text: string): unknown {
   throw new Error('The research model returned an unreadable answer.');
 }
 
+/** Keeps only the structured fields defined for the layer; text is clipped and persona kind must be buyer or user. */
+export function cleanFields(layer: string, raw: unknown): Record<string, string> {
+  const allowed = LAYER_FIELDS[layer] ?? [];
+  const out: Record<string, string> = {};
+  for (const f of Array.isArray(raw) ? raw : []) {
+    if (!isObj(f)) continue;
+    const key = str(f.key).trim(), value = clip(str(f.value).trim(), 2000);
+    if (!allowed.includes(key) || !value) continue;
+    if (layer === 'personas' && key === 'kind' && value !== 'buyer' && value !== 'user') continue;
+    out[key] = value;
+  }
+  return out;
+}
+
 /** Turns raw model output into layer items the app accepts. Anything unsupported is dropped, never repaired. */
 export function finalizeResearch(raw: unknown, sources: Source[], now: string, newId: () => string): ResearchResult {
   const byId = new Map(sources.map(s => [s.id, s]));
@@ -224,6 +253,7 @@ export function finalizeResearch(raw: unknown, sources: Source[], now: string, n
         summary: clip(str(it.summary).trim(), 1000),
         details: clip(str(it.details).trim(), 6000),
         confidence,
+        fields: cleanFields(key, it.fields),
         sources: ids.map(id => { const s = byId.get(id)!; return { url: s.url, title: s.title }; }),
         active: true, origin: 'research', updated: now,
       });

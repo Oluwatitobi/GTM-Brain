@@ -10,16 +10,16 @@ Sign-in gains a non-interactive, aria-hidden brand panel using the existing logo
 
 ## Preservation
 
-Source: GitHub main f730da35dce676fbf3b7adad7e4d4db1986ce7c2. All 59 source files were verified by Git blob hash before editing in an isolated directory. Changed files are dist/tokens.css, dist/hallmark.css, dist/ledger.css, dist/auth.css, dist/index.html and the two existing CSS import entry points. The HTML differs only by the decorative sign-in panel, Workspace label casing and versioned stylesheet references. Exact comparison after removing these presentation-only differences passed.
+Source: GitHub main c1a28ab11680cea4d6363ea955877ff7e77db57a. Preservation was checked against all 78 tracked baseline files in an isolated directory. Changed files are dist/tokens.css, dist/hallmark.css, dist/ledger.css, dist/auth.css, dist/index.html, dist/brain.css and the two existing CSS import entry points. The HTML differs only by the decorative sign-in panel, Workspace label casing and versioned stylesheet references. Exact comparison after removing these presentation-only differences passed.
 
-Every JavaScript, backend, migration, Supabase configuration, package and Vercel configuration file remains byte-for-byte unchanged. Existing selector IDs, form attributes, navigation destinations, script order and handlers are preserved. No account data or database setting was touched.
+The latest agents, motions, suggestions, revisions, transcripts and export features are included unchanged; all sixteen Brain tabs retain their existing wrapping behaviour. Evidence panels, link pickers, agent output and the messaging matrix use the same presentation tokens. Every JavaScript, backend, migration, Supabase configuration, package and Vercel configuration file remains byte-for-byte unchanged. Existing selector IDs, form attributes, navigation destinations, script order and handlers are preserved. No account data or database setting was touched.
 
 ## Validation
 
-- Existing regression suite: 121 passed, zero failed or skipped.
+- Existing regression suite: 225 passed, zero failed or skipped.
 - node verify.cjs: passed company isolation, persistence, backup validation, contextual drafts and HTML escaping.
 - git diff --check: passed.
-- Hallmark static and kept scans: 0 FAIL, 0 REFLEX, 0 WARN; all 8 script hooks retained. Finish warnings about consistent container recipes and selected navigation surfaces were assessed and recorded in CSS.
+- Hallmark static and kept scans: 0 FAIL, 0 REFLEX, 0 WARN; all 13 script hooks retained. Finish warnings about consistent container recipes and selected navigation surfaces were assessed and recorded in CSS.
 - Exact markup comparison and original-file hashes confirm preservation of the application's code and wiring.
 
 Visual verification remains incomplete. Hallmark's rendering dependency puppeteer-core is unavailable. Native computer use could not connect; installed Chrome's headless process failed with Windows encryption/GPU process errors. The in-thread finish review therefore requests desktop and mobile recaptures rather than claiming visual sign-off. A Vercel preview is intended for review before merging this change into main.

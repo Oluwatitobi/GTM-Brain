@@ -50,7 +50,7 @@ test('layer form feeds the context form and a draft through normal tab clicks', 
   w.HTMLDialogElement.prototype.close = function () { this.removeAttribute('open'); };
   w.HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', ''); };
   w.HTMLElement.prototype.scrollIntoView = function () {};
-  w.eval(fs.readFileSync('dist/app.js', 'utf8')+'\n'+fs.readFileSync('dist/layers.js', 'utf8'));
+  w.eval(fs.readFileSync('dist/app.js', 'utf8')+'\n'+fs.readFileSync('dist/entities.js', 'utf8')+'\n'+fs.readFileSync('dist/layers.js', 'utf8'));
   const submit = () => d.getElementById('modalForm').dispatchEvent(new w.Event('submit', {bubbles: true, cancelable: true}));
   d.querySelector('[data-view="layers"]').click();
   d.querySelector('[data-action="layer-add"]').click();

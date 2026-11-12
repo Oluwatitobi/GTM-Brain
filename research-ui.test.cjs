@@ -8,7 +8,7 @@ function load({fetchImpl,token='tok-123'}={}){
   ctx.GTM_ACCOUNT={projectUrl:()=>'https://proj.supabase.co',accessToken:async()=>token};
   ctx.fetch=async(url,opts)=>{calls.push({url,opts});return fetchImpl?fetchImpl(url,opts,run):okResponse(goodBody())};
   vm.createContext(ctx);
-  for(const f of ['dist/app.js','dist/layers.js','dist/research.js'])vm.runInContext(fs.readFileSync(f,'utf8'),ctx);
+  for(const f of ['dist/app.js','dist/entities.js','dist/layers.js','dist/suggestions.js','dist/research.js'])vm.runInContext(fs.readFileSync(f,'utf8'),ctx);
   const run=s=>vm.runInContext(s,ctx);
   return {run,nodes,calls,ctx};
 }
@@ -113,6 +113,37 @@ test('items whose name already exists in that layer are skipped, not duplicated'
   h.run('GTMResearch.apply()');
   assert.equal(h.run("layersOf(current()).offerings.length"),1);
   assert.equal(h.run("layersOf(current()).offerings[0].origin"),'manual');
+  // The new information is offered as a refinement for review, and is not applied or queued twice.
+  assert.equal(h.run("Entities.pendingSuggestions(current()).length"),1);
+  assert.equal(h.run("Entities.pendingSuggestions(current())[0].kind"),'refine');
+  assert.ok(!h.run("layersOf(current()).offerings[0].details"),'a refinement is not applied before it is accepted');
+  await h.run("GTMResearch.run('example.com')");
+  h.run('GTMResearch.apply()');
+  assert.equal(h.run("Entities.pendingSuggestions(current()).length"),1,'the same proposal is not queued again');
+});
+
+test('refining an existing item through research only adds, and is recorded with its source once accepted',async()=>{
+  const h=load({fetchImpl:async()=>okResponse(goodBody({personas:[item({name:'VP Ops',summary:'Model summary',details:'Cost pressure.',fields:{pains:'Cost pressure'}})]}))});
+  h.run("Entities.applyEntity(current(),'personas',{name:'VP Ops',summary:'Mine',details:'Owns delivery.',fields:{pains:'Slow onboarding'}})");
+  await h.run("GTMResearch.run('example.com')");
+  h.run("GTMResearch.state.picked.forEach(id=>{if(!id.startsWith('personas'))GTMResearch.state.picked.delete(id)})");
+  h.run('GTMResearch.apply()');
+  const s=JSON.parse(h.run("JSON.stringify(Entities.pendingSuggestions(current())[0])"));
+  assert.equal(s.source.type,'research');assert.equal(s.source.label,'example.com');
+  h.run(`Entities.acceptSuggestion(current(),'${s.id}')`);
+  const p=JSON.parse(h.run("JSON.stringify(layersOf(current()).personas[0])"));
+  assert.equal(p.summary,'Mine');assert.equal(p.details,'Owns delivery.\nCost pressure.');assert.equal(p.fields.pains,'Slow onboarding\nCost pressure');
+  assert.equal(h.run("current().revisions[0].source.type"),'research');
+});
+
+test('researched items are recorded in History with their source and carry structured fields',async()=>{
+  const h=load({fetchImpl:async()=>okResponse(goodBody({personas:[item({name:'Head of Growth',fields:{pains:'Pipeline gaps',bogus:'dropped',kind:'buyer'}})]}))});
+  await h.run("GTMResearch.run('example.com')");
+  h.run('GTMResearch.apply()');
+  const p=JSON.parse(h.run("JSON.stringify(layersOf(current()).personas[0])"));
+  assert.deepEqual(p.fields,{pains:'Pipeline gaps',kind:'buyer'});assert.equal(p.origin,'research');
+  const rev=JSON.parse(h.run("JSON.stringify(current().revisions.find(r=>r.entityName==='Head of Growth'))"));
+  assert.equal(rev.action,'create');assert.equal(rev.source.type,'research');assert.equal(rev.source.label,'example.com');
 });
 
 test('applying with nothing selected adds nothing and still creates no layers key',async()=>{

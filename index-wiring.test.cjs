@@ -16,7 +16,7 @@ test('every local script and stylesheet exists and carries a ?v= cache tag',()=>
 });
 
 test('every script the app needs is loaded, exactly once',()=>{
-  for(const name of ['auth-config.js','app.js','layers.js','research.js','cloud-sync.js','cloud-account.js','connections.js']){
+  for(const name of ['auth-config.js','app.js','entities.js','layers.js','suggestions.js','agents.js','motions.js','transcripts.js','export.js','research.js','cloud-sync.js','cloud-account.js','connections.js']){
     assert.equal(scripts.filter(s=>file(s)===name).length,1,name+' must be loaded exactly once by dist/index.html');
   }
   assert.ok(scripts.some(s=>file(s).startsWith('vendor/supabase')),'the Supabase SDK must be loaded');
@@ -25,6 +25,18 @@ test('every script the app needs is loaded, exactly once',()=>{
 test('scripts load in an order that works',()=>{
   const before=(a,b)=>assert.ok(order(a)>=0&&order(b)>=0&&order(a)<order(b),a+' must load before '+b);
   before('auth-config.js','app.js');
+  before('app.js','entities.js');     // entities.js uses LAYER_KEYS and helpers from app.js
+  before('entities.js','layers.js');  // layers.js reads ENTITY_SPECS and Entities
+  before('entities.js','research.js');
+  before('layers.js','suggestions.js'); // suggestions.js adds tabs to the layers page
+  before('layers.js','agents.js');      // agents.js adds a tab to the layers page
+  before('layers.js','motions.js');     // motions.js adds a tab to the layers page
+  before('agents.js','motions.js');     // motions.js calls AgentsUI
+  before('layers.js','transcripts.js'); // transcripts.js adds a tab to the layers page
+  before('agents.js','transcripts.js'); // transcripts.js calls AgentsUI
+  before('entities.js','transcripts.js');
+  before('layers.js','export.js');      // export.js adds a tab to the layers page
+  before('motions.js','export.js');     // export.js reads motions' status
   before('app.js','layers.js');       // layers.js uses globals defined by app.js
   before('layers.js','research.js');  // the research panel is shown inside the layers page
   before('app.js','cloud-account.js');
