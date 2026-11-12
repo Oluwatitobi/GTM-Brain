@@ -4,11 +4,11 @@
 export const LAYER_KEYS = ['offerings', 'segments', 'personas', 'usecases', 'objections', 'competitors', 'alternatives', 'proof', 'references', 'triggers'] as const;
 /** Structured fields per layer. Must stay identical to ENTITY_SPECS in dist/entities.js (a test checks it). */
 export const LAYER_FIELDS: Record<string, string[]> = {
-  offerings: ['features', 'pricing'], segments: ['firmographics', 'priorities'],
-  personas: ['kind', 'pains', 'goals', 'responsibilities', 'messaging', 'questions'],
-  usecases: ['problem', 'outcome', 'how'], objections: ['response', 'reframe', 'evidence'],
-  competitors: ['strengths', 'weaknesses', 'counter'], alternatives: ['why', 'gap'],
-  proof: ['metric', 'customer', 'context'], references: ['customer', 'story', 'permission'], triggers: ['signal', 'timing'],
+  offerings: ['features', 'pricing', 'differentiators', 'statusQuo', 'benefits'], segments: ['firmographics', 'priorities', 'pressures', 'buyingDynamics', 'fit'],
+  personas: ['kind', 'pains', 'goals', 'responsibilities', 'messaging', 'questions', 'concerns', 'buyingRole', 'whyWeMatter', 'titles'],
+  usecases: ['problem', 'outcome', 'how', 'drivers', 'impact'], objections: ['response', 'reframe', 'evidence', 'concern', 'misconceptions', 'probe'],
+  competitors: ['strengths', 'weaknesses', 'counter', 'positioning', 'winReasons', 'lossReasons'], alternatives: ['why', 'gap', 'champions', 'hiddenCosts'],
+  proof: ['metric', 'customer', 'context', 'supports', 'phrasing', 'whyItMatters'], references: ['customer', 'story', 'permission', 'challenge', 'whyChose', 'impact', 'stakeholders'], triggers: ['signal', 'timing', 'urgency', 'whoFeels', 'costOfInaction', 'howWeHelp'],
 };
 export type LayerKey = typeof LAYER_KEYS[number];
 export type Confidence = 'high' | 'medium' | 'low';

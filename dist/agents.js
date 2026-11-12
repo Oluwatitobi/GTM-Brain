@@ -56,11 +56,22 @@ async function run(action){
 }
 
 /* ---------- Results ---------- */
+const ANSWER={yes:'Yes',no:'No',unknown:'Unknown'},WEIGHT={low:'Low weight',medium:'Medium weight',high:'High weight',instant:'Instant'};
+function scoreHTML(r){
+  if(typeof r.score!=='number'||!isFinite(r.score))return '';
+  const n=Math.max(0,Math.min(100,Math.round(r.score))),list=(Array.isArray(r.answers)?r.answers:[]).filter(a=>a&&typeof a.question==='string');
+  const live=list.filter(a=>a.applicable),skipped=list.length-live.length;
+  const rows=live.map(a=>`<li><strong>${esc(a.question)}</strong> <span class="pill ${a.answer==='yes'&&a.fit==='bad'?'stale':''}">${esc(ANSWER[a.answer]||'Unknown')}</span> <span class="pill muted-pill">${a.fit==='bad'?'Disqualifier':'Good fit'}, ${esc(WEIGHT[a.weight]||'')}</span>${a.evidence?`<br><span class="small muted">Evidence: ${esc(a.evidence)}</span>`:''}</li>`).join('');
+  return `<div class="fit-score" role="group" aria-label="Fit score"><p style="margin:0"><strong>Score ${n} of 100</strong> <span class="small muted">${Number(r.answered)||0} of ${Number(r.applicable_questions)||0} applicable question${Number(r.applicable_questions)===1?'':'s'} answered</span></p><div class="progress" aria-hidden="true"><i style="width:${n}%"></i></div></div>`
+    +(r.disqualified?'<p class="hint" role="alert">A disqualifier that settles it was answered yes, so this is not a fit.</p>':r.instant_qualifier?'<p class="hint">An instant qualifier was answered yes, so the score is at least 90.</p>':'')
+    +(rows?`<p class="small layer-field"><b>Qualifying questions</b></p><ul class="agent-list">${rows}</ul>`:'')
+    +`<p class="source">Score = the weight of yes answers to good-fit questions, minus yes answers to disqualifiers, divided by the good-fit questions that could be answered. Unknown answers are left out.${skipped?` ${skipped} question${skipped===1?'':'s'} for another persona or segment did not apply.`:''}</p>`;
+}
 function qualifyHTML(r){
   const fit={strong:'Strong fit',moderate:'Moderate fit',weak:'Weak fit',unknown:'Not enough to tell'}[r.fit]||'Not enough to tell';
   const reasons=(Array.isArray(r.reasons)?r.reasons:[]).map(x=>`<li><strong>${esc(x.point||'')}</strong>${x.evidence?`<br><span class="small muted">Evidence: ${esc(x.evidence)}</span>`:''}${chips(x.refs)}</li>`).join('');
   const match=[r.matched_persona&&`persona: ${esc(r.matched_persona.name)}`,r.matched_segment&&`segment: ${esc(r.matched_segment.name)}`].filter(Boolean).join(' · ');
-  return `<div class="card-head"><h2>${esc(fit)}</h2><span class="pill">${esc(r.fit||'unknown')}</span></div>${r.summary?`<p>${esc(r.summary)}</p>`:''}${match?`<p class="small muted">Best match: ${match}</p>`:''}${reasons?`<p class="small layer-field"><b>Why</b></p><ul class="agent-list">${reasons}</ul>`:''}${lines('Concerns',r.concerns)}${r.recommended_next_step?`<p class="small layer-field"><b>Next step</b><br>${esc(r.recommended_next_step)}</p>`:''}${lines('Still missing',r.missing_info)}`;
+  return `<div class="card-head"><h2>${esc(fit)}</h2><span class="pill">${esc(r.fit||'unknown')}</span></div>${scoreHTML(r)}${r.summary?`<p>${esc(r.summary)}</p>`:''}${match?`<p class="small muted">Best match: ${match}</p>`:''}${reasons?`<p class="small layer-field"><b>Why</b></p><ul class="agent-list">${reasons}</ul>`:''}${lines('Concerns',r.concerns)}${r.recommended_next_step?`<p class="small layer-field"><b>Next step</b><br>${esc(r.recommended_next_step)}</p>`:''}${lines('Still missing',r.missing_info)}`;
 }
 function sequenceHTML(r){
   const emails=(Array.isArray(r.emails)?r.emails:[]).map((e,i)=>`<article class="card agent-email"><h3 style="margin:0 0 6px">Email ${i+1}: ${esc(e.subject||'')}</h3>${e.angle?`<p class="small muted">Angle: ${esc(e.angle)}</p>`:''}<p class="evidence">${esc(e.body||'')}</p>${chips(e.refs)}${Array.isArray(e.ungrounded_figures)&&e.ungrounded_figures.length?`<p class="hint">Check before sending: this mentions ${esc(e.ungrounded_figures.join(', '))}, which is not in your brain or the prospect details.</p>`:''}<div class="actions"><button data-action="agent-copy" data-index="${i}">Copy</button></div></article>`).join('');
@@ -108,7 +119,7 @@ function saveNote(){
   if(!state||state.status!=='done'||state.action!=='qualify_company'||db!==state.dbRef)return;
   const c=current(),p=c.prospects.find(x=>x.id===state.prospectId);if(!p)return;
   const r=state.result,stamp=new Date().toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric'});
-  const line='Fit check ('+stamp+'): '+({strong:'Strong fit',moderate:'Moderate fit',weak:'Weak fit',unknown:'Not enough to tell'}[r.fit]||'Not enough to tell')+'. '+clip(r.summary,600);
+  const line='Fit check ('+stamp+'): '+({strong:'Strong fit',moderate:'Moderate fit',weak:'Weak fit',unknown:'Not enough to tell'}[r.fit]||'Not enough to tell')+(typeof r.score==='number'?' (score '+Math.max(0,Math.min(100,Math.round(r.score)))+' of 100)':'')+'. '+clip(r.summary,600);
   p.notes=(p.notes?p.notes.trim()+'\n\n':'')+line;p.updated=new Date().toISOString();
   log('Added a fit check to prospect: '+p.name);state=null;render();toast('Added to the prospect’s notes.');
 }

@@ -113,3 +113,10 @@ Validation: `npm test` covers the logic, every in-app flow with a mocked functio
 ## Export
 
 **Brain layers > Export** downloads the brain as Markdown (readable by people and pasteable into any AI tool) or JSON (for other systems): company context, active layers with fields, links and sources, motions with their messaging, and knowledge notes. Prospects, email drafts, activity, change history and suggestions are never included. Items you switched off are left out unless you tick the box.
+
+## Scored fit check, richer fields and guidance
+
+- **Qualifying questions.** Offerings, segments and personas can hold up to 12 questions each, with a type (Good fit or Disqualifier) and a weight (Low, Medium, High, Instant). **Check fit** answers each applicable question with yes, no or unknown and a piece of evidence, and the **server** computes the score from those answers: the weight of yes answers to good-fit questions, minus yes answers to disqualifiers, divided by the good-fit questions that could be answered. A yes on an Instant disqualifier makes the score 0; a yes on an Instant good-fit question makes it at least 90. Unknown answers are left out. Questions on a persona or segment that was not matched do not count. With no questions, Check fit works as before.
+- **Richer fields** on every layer (for example competitors: why we win and why we lose; alternatives: who champions it and hidden costs). Existing items are untouched; new fields are optional.
+- **Guidance** tab: standing instructions per kind of item for generating, refining and matching. The AI follows them on top of its fixed rules and cannot be told to break those rules.
+- No new migration. Redeploy `brain-agents` and `brain-mcp` (connected tools now see qualifying questions).
