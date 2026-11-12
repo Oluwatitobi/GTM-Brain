@@ -35,6 +35,8 @@ export const MAX_ITEMS_PER_LAYER = 4;
 export const MAX_CONTEXT_CHARS = 1500;
 const MAX_WEB_CHARS = 4000;
 const MAX_PAGE_CHARS = 14000;
+const MAX_THIRD_PARTY_CHARS = 36000;        // reserved for web and treg sources, out of MAX_TOTAL_SOURCE_CHARS
+const MAX_THIRD_PARTY_SOURCE_CHARS = 7000;
 const MAX_TOTAL_SOURCE_CHARS = 90000;
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -72,6 +74,7 @@ const PAGE_RULES: [RegExp, number][] = [
   [/customers?|case-stud|success-stor|testimonial|stories/i, 8],
   [/use-cases?|industr|teams?\b|for-/i, 6],
   [/about|company|why-|mission/i, 6],
+  [/(^|[/-])vs([/-]|$)|versus|compar(e|ison)|alternatives?|competitors?/i, 9], // the company's own comparison pages name its rivals
   [/integrations?|partners?|marketplace/i, 5],
   [/security|trust|compliance/i, 3],
   [/careers?|jobs/i, 3],
@@ -119,6 +122,7 @@ Rules:
 - confidence: "high" only when two or more sources agree, or one source states it explicitly and unambiguously; "medium" when stated once or partly inferred; "low" for a weak inference.
 - Prefer specific, concrete statements (named customers, numbers, products, roles) over generic marketing language. Quote figures exactly as given.
 - Keep each name short (under 80 characters), and keep every summary to one or two sentences. Put the one or two sentence takeaway in summary and the supporting detail (pains, capabilities, outcomes, evidence) in details.
+- Competitors need special care because the company's own site rarely names them. Look in every source, especially "web" ones such as comparison, alternatives and review articles, for rival products or companies named as competitors, alternatives, "vs" comparisons or close category peers. Each competitor must be named in a source you cite. Say how the sources say it differs. Do not invent rivals from your own knowledge. If no source names a rival, leave competitors empty and add "No competitors were named in the sources" to gaps.
 - Produce at most ${MAX_ITEMS_PER_LAYER} items per layer. Leave a layer empty when the sources have nothing for it, and list what is missing in gaps.
 
 The context object holds the company's own context-library entries, written as plain prose a sales team can use. Give each field a text and the source_ids that support it, or an empty text and no source_ids when the sources do not support it. Keep each text under 1200 characters.
@@ -192,15 +196,35 @@ export function escapeSourceText(text: string): string {
 }
 const attr = (s: string) => s.replace(/["<>&\r\n]/g, ' ').slice(0, 300);
 
-export function buildUserPrompt(companyName: string, host: string, sources: Source[]): string {
+/**
+ * Third-party sources (search results, treg data) carry the competitors, funding and sentiment, so they get a share of the
+ * budget before the company's own pages can use it all. Sources stay in id order in the prompt.
+ */
+export function allotSourceChars(sources: Source[]): number[] {
+  const allot = sources.map(() => 0);
   let budget = MAX_TOTAL_SOURCE_CHARS;
+  let reserve = MAX_THIRD_PARTY_CHARS;
+  sources.forEach((s, i) => {
+    if (s.kind === 'site') return;
+    const n = Math.min(s.text.length, MAX_THIRD_PARTY_SOURCE_CHARS, reserve);
+    allot[i] = n; reserve -= n; budget -= n;
+  });
+  sources.forEach((s, i) => {
+    if (s.kind !== 'site' || budget <= 0) return;
+    const n = Math.min(s.text.length, MAX_PAGE_CHARS, budget);
+    allot[i] = n; budget -= n;
+  });
+  return allot;
+}
+
+export function buildUserPrompt(companyName: string, host: string, sources: Source[]): string {
+  const allot = allotSourceChars(sources);
   const blocks: string[] = [];
-  for (const s of sources) {
-    if (budget <= 0) break;
-    const body = escapeSourceText(clip(s.text, Math.min(MAX_PAGE_CHARS, budget)));
-    budget -= body.length;
+  sources.forEach((s, i) => {
+    if (allot[i] <= 0) return;
+    const body = escapeSourceText(clip(s.text, allot[i]));
     blocks.push(`<source id="${s.id}" kind="${s.kind}" url="${attr(s.url)}" title="${attr(s.title)}">\n${body}\n</source>`);
-  }
+  });
   return `Company: ${attr(companyName || host)} (${attr(host)})\n\n${blocks.join('\n\n')}\n\nBuild the brain layers from these sources.`;
 }
 
@@ -319,7 +343,7 @@ export function parseTregCalls(config: string | undefined, domain: string, compa
 /** Two queries: alternatives, and funding/news/customers. Quotes and newlines in the name are removed. */
 export function searchQueries(companyName: string, host: string): string[] {
   const name = clip((companyName || host).replace(/["\r\n]+/g, ' ').trim(), 80) || host;
-  return [`"${name}" competitors alternatives`, `"${name}" funding news customers`];
+  return [`"${name}" competitors alternatives`, `"${name}" vs comparison reviews`, `"${name}" funding news customers`];
 }
 
 /** Reads a Firecrawl v2 search answer: data.web[] (or a bare data array). Anything else yields no results. */

@@ -29,7 +29,7 @@ const DEADLINE_MS = 140000;
 const MIN_MODEL_MS = 25000;
 const MAX_MODEL_MS = 105000;
 const MAX_PAGES = 8;
-const MAX_WEB_SOURCES = 6;
+const MAX_WEB_SOURCES = 8;
 const FIRECRAWL = 'https://api.firecrawl.dev/v2';
 
 async function firecrawl(path: string, key: string, body: unknown, ms: number) {
@@ -72,7 +72,7 @@ async function research(website: string, companyName: string, env: Record<string
   // 2. Find the company's own pages worth reading. A failed map falls back to the homepage alone.
   let links: { url: string }[] = [];
   try {
-    const map = await firecrawl('/map', key, { url: origin, search: 'pricing product customers about solutions', limit: 200, sitemap: 'include' }, 20000);
+    const map = await firecrawl('/map', key, { url: origin, search: 'pricing product customers about solutions compare alternatives', limit: 200, sitemap: 'include' }, 20000);
     links = Array.isArray(map?.links) ? map.links : [];
   } catch (e) { console.warn('map failed', (e as Error).message); }
   const pages = pickPages(links, origin, host, MAX_PAGES);

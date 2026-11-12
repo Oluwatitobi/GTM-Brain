@@ -308,3 +308,12 @@ test('research results lose em dashes on arrival, urls untouched',async()=>{
   assert.ok(!(o.name+o.summary+o.details).includes('\u2014'),'the AI-written fields are plain');
   assert.equal(o.sources[0].url,'https://example.com/a%E2%80%94b','urls are only normalised, never dash-stripped');assert.equal(o.sources[0].title,'T \u2014 U','third-party page titles stay as published');
 });
+
+test('competitors and alternatives from research reach the Brain layers like every other layer',async()=>{
+  const h=load({fetchImpl:async()=>okResponse(goodBody({competitors:[item({name:'FlowCo',summary:'Rival workflow tool'})],alternatives:[item({name:'Spreadsheets'})]}))});
+  await h.run("GTMResearch.run('example.com')");
+  h.run('GTMResearch.applyAll()');
+  assert.equal(h.run("layersOf(current()).competitors.length"),1);
+  assert.equal(h.run("layersOf(current()).competitors[0].name"),'FlowCo');
+  assert.equal(h.run("layersOf(current()).alternatives.length"),1);
+});

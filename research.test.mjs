@@ -215,9 +215,9 @@ test('OUTPUT_SCHEMA requires the context object with every field', () => {
 
 test('searchQueries strips quotes and newlines from the company name', () => {
   const q = searchQueries('Ac"me\nCorp', 'acme.com');
-  assert.equal(q.length, 2);
+  assert.equal(q.length, 3);
   for (const x of q) assert.ok(!x.slice(1, -1).includes('\n') && /^"[^"]+" /.test(x), x);
-  assert.ok(q[0].includes('competitors') && q[1].includes('funding'));
+  assert.ok(q[0].includes('competitors') && q[1].includes('vs') && q[2].includes('funding'));
   assert.ok(searchQueries('', 'acme.com')[0].includes('acme.com'));
   assert.ok(searchQueries('x'.repeat(500), 'acme.com')[0].length < 140);
 });
@@ -295,4 +295,31 @@ test('research answers lose em dashes, keep urls and titles, and the prompt asks
   assert.equal(r.layers.offerings[0].details, 'It takes 6–8 weeks');
   assert.equal(r.layers.offerings[0].sources[0].title, 'Home');
   assert.match(lib.SYSTEM_PROMPT, /em dashes/);
+});
+
+test('third-party sources keep a share of the prompt even when the company\'s own pages would fill it', () => {
+  const site = Array.from({ length: 9 }, (_, i) => ({ url: `https://example.com/p${i}`, title: 'P' + i, text: 's'.repeat(14000), kind: 'site' }));
+  const web = [{ url: 'https://g2.test/acme-alternatives', title: 'Acme alternatives', text: 'FlowCo and OpsHub are the main rivals. '.repeat(1000), kind: 'web' }, { url: 'https://news.test/acme-vs', title: 'Acme vs FlowCo', text: 'w'.repeat(30000), kind: 'web' }];
+  const srcs = numberSources([...site, ...web]);
+  const prompt = buildUserPrompt('Acme', 'example.com', srcs);
+  assert.ok(prompt.includes('kind="web"') && prompt.includes('FlowCo and OpsHub are the main rivals.'), 'the web sources reach the model');
+  assert.ok(prompt.includes('id="S10" kind="web"') && prompt.includes('id="S11" kind="web"'));
+  assert.ok(prompt.indexOf('id="S1" ') < prompt.indexOf('id="S10" '), 'sources stay in id order');
+  assert.ok(!prompt.includes('w'.repeat(7001)), 'each third-party source is capped');
+  assert.ok(prompt.length < 92000, 'prompt was ' + prompt.length);
+  const allot = lib.allotSourceChars(srcs);
+  assert.equal(allot.slice(9).reduce((a, b) => a + b, 0), 14000, 'two third-party sources of 7000 each');
+  assert.ok(allot.slice(0, 9).reduce((a, b) => a + b, 0) <= 90000 - 14000, 'the site pages share what is left');
+  // with nothing third-party, the company pages still get the whole budget as before
+  assert.equal(lib.allotSourceChars(numberSources(site)).reduce((a, b) => a + b, 0), 90000);
+});
+
+test('the company\'s own comparison pages are worth reading, and the model is told how to find competitors', () => {
+  const links = ['/compare/flowco', '/vs/opshub', '/alternatives', '/blog/post', '/pricing', '/news', '/about'].map(p => ({ url: 'https://example.com' + p }));
+  const pages = pickPages(links, 'https://example.com', 'example.com', 6).map(u => u.replace('https://example.com', ''));
+  for (const p of ['/compare/flowco', '/vs/opshub', '/alternatives']) assert.ok(pages.includes(p), p + ' in ' + pages.join());
+  assert.ok(!pickPages([{ url: 'https://example.com/news' }, { url: 'https://example.com/canvas' }], 'https://example.com', 'example.com', 6).some(u => /vs|compar/.test(u)), 'unrelated paths do not match');
+  assert.match(SYSTEM_PROMPT, /Competitors need special care/);
+  assert.match(SYSTEM_PROMPT, /No competitors were named in the sources/);
+  assert.match(SYSTEM_PROMPT, /Do not invent rivals/);
 });
