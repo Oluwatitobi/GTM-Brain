@@ -34,10 +34,11 @@ test('approved research flows into context, prospect suggestions and automatic e
   h.run('knowledge()');
   assert.match(h.nodes.get('#content').innerHTML,/From Brain layers/);
   assert.match(h.nodes.get('#content').innerHTML,/Understand product usage/);
-  h.run("current().prospects.push({id:'target',name:'Target Co',contact:'',notes:'',opportunity:''});emails()");
+  h.run("current().prospects.push({id:'target',name:'Target Co',contact:'',notes:'Target Co sells workflow software to manufacturers and is rolling out a new onboarding process for its customers.',opportunity:''});emails()");
   assert.equal(h.nodes.get('#draftProspect').value,'target');
   assert.match(h.nodes.get('#body').value,/Analytics/);
   assert.match(h.nodes.get('#body').value,/Improve onboarding/);
+  assert.ok(h.nodes.get('#body').value.trim().split(/\s+/).length >= 40);
   assert.doesNotMatch(h.nodes.get('#body').value,/From the context I have:/,'seller layers must not become invented prospect facts');
   assert.equal(h.run("current().offer"),'','derived context must not become a stored manual override');
 });

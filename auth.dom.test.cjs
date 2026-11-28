@@ -63,11 +63,14 @@ test('layer form feeds the context form and a draft through normal tab clicks', 
   d.querySelector('[data-view="prospects"]').click();
   d.querySelector('[data-action="add-prospect"]').click();
   d.querySelector('#modalForm [name="name"]').value='Target company';
+  d.querySelector('#modalForm [name="notes"]').value='Target company sells inventory software and recently added an onboarding team to help merchants set up their first catalog.';
   submit();
   d.querySelector('[data-view="emails"]').click();
   assert.equal(d.querySelector('#editor').hidden,false);
   assert.match(d.querySelector('#body').value,/Analytics platform/);
   assert.match(d.querySelector('#body').value,/Target company/);
+  const words = d.querySelector('#body').value.trim().split(/\s+/).length;
+  assert.ok(words >= 40 && words <= 80);
   assert.doesNotMatch(d.querySelector('#body').value,/From the context I have:/);
 });
 

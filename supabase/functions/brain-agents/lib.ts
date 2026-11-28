@@ -266,7 +266,9 @@ Task: decide how well the prospect fits the company's ICP and say why. Fit is a 
 
 Task: write an outbound email sequence for this prospect. Follow the company's brand voice if one is given.
 - Each email has a subject, a body within the word limit given in the task, an angle (what this email is about), and refs to the brain items it uses.
-- Email 1 leads with the most relevant reason the prospect might care, drawn from matching personas, use cases and triggers. Later emails use a different angle, such as proof, an objection, or a competitor comparison, and never repeat earlier text.
+- For cold outreach, apply the Killer Cold Emails playbook. Lead with a desirable outcome tied to what the prospect sells or whom they serve. Make the offer believable with relevant proof or a concrete first deliverable. Mention a timeline and recipient effort only when supported. Offer a low-effort next step, such as sharing an existing or authorized resource, unless the sender requests another approach. Never invent commercial terms, a free offer, proof, or a promise.
+- In a three-email cold sequence, introduce the offer, follow up and ask if the outcome is a current priority, then close with one final ask and make clear this is the last email about the offer. Each email must stand alone. Use a smaller step, new benefit, or useful clarification in follow-ups. For other sequence lengths, adapt to the sender's goal.
+- Use a short, plain subject and one clear action per email. Keep missing facts and placeholders in missing_info, outside the copy. Check the body word count before returning.
 - Use proof points or reference customers only if they appear in <brain>. Do not quote figures that are not in <brain> or <prospect>.
 - End with a low-pressure next step. Sign with the sender name if one is given.
 - notes: one or two sentences on the strategy. missing_info: facts that would make the emails stronger.
@@ -357,7 +359,8 @@ export function focusText(req: AgentRequest, inputs: { roots: CellInput[] }): st
 /** The sequence controls, written out for the model. Email limits are words, counted when the answer comes back. */
 export function sequenceTask(req: AgentRequest): string {
   const steps = Array.from({ length: req.emails }, (_, i) => req.ctas[i] ? `Email ${i + 1} call to action: ${CTAS[req.ctas[i] as keyof typeof CTAS]}.` : '').filter(Boolean);
-  return [`Write ${req.emails} email${req.emails === 1 ? '' : 's'} for ${SEQUENCE_TYPES[req.sequenceType]}.`, `Tone: ${req.tone}. Use ${READING_LEVELS[req.readingLevel]}. Keep each body under ${EMAIL_LENGTHS[req.length]} words. Focus: ${FOCUSES[req.focus]}.`,
+  const length = req.sequenceType === 'cold' ? 'Keep each body between 40 and 80 words, including the greeting, sign-off and any P.S.' : `Keep each body under ${EMAIL_LENGTHS[req.length]} words.`;
+  return [`Write ${req.emails} email${req.emails === 1 ? '' : 's'} for ${SEQUENCE_TYPES[req.sequenceType]}.`, `Tone: ${req.tone}. Use ${READING_LEVELS[req.readingLevel]}. ${length} Focus: ${FOCUSES[req.focus]}.`,
     req.goal && `Goal of the sequence: ${req.goal}.`, req.sender && `Sender name: ${req.sender}.`, ...steps, req.instructions && `Extra instructions from the sender: ${req.instructions}`].filter(Boolean).join(' ');
 }
 
@@ -543,7 +546,10 @@ function finalizeInner(action: Action, raw: unknown, ctx: BrainContext, req: Age
       const body = clip(str(e.body).trim(), 1500);
       return { subject: clip(str(e.subject).trim(), 120), body, angle: clip(str(e.angle), 200), refs: checkRefs(e.refs, ctx.refs, dropped), ungrounded_figures: ungroundedFigures(body, sourceText) };
     }).filter(e => e.subject && e.body).slice(0, req.emails).map(e => { const words = countWords(e.body); return { ...e, words, over_length: words > Math.ceil(EMAIL_LENGTHS[req.length] * 1.25) }; });
-    const lengthWarnings = emails.flatMap((e, i) => e.over_length ? [`Email ${i + 1} is ${e.words} words, over the ${EMAIL_LENGTHS[req.length]} word limit. Shorten it before sending.`] : []);
+    if (req.sequenceType === 'cold' && (emails.length !== req.emails || emails.some(e => e.words < 40 || e.words > 80))) {
+      throw new Error('The agent returned an unreadable answer: every cold email needs 40 to 80 words. Try writing the sequence again.');
+    }
+    const lengthWarnings = req.sequenceType === 'cold' ? [] : emails.flatMap((e, i) => e.over_length ? [`Email ${i + 1} is ${e.words} words, over the ${EMAIL_LENGTHS[req.length]} word limit. Shorten it before sending.`] : []);
     return { emails, notes: clip(str(o.notes), 600), missing_info: strList(o.missing_info, 8, 200), warnings: [...lengthWarnings, ...emails.flatMap((e, i) => e.ungrounded_figures.length ? [`Email ${i + 1} mentions ${e.ungrounded_figures.join(', ')}, which is not in your brain or the prospect details. Check it before sending.`] : [])], dropped_refs: dropped.n };
   }
   if (action === 'analyze_transcript') {

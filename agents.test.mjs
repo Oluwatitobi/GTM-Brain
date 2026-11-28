@@ -117,7 +117,7 @@ test('sequence: caps the number of emails, drops empty ones, validates refs, and
     { subject: 'Third', body: 'Short.', angle: 'x', refs: [] },
     { subject: 'Fourth', body: 'Short.', angle: 'x', refs: [] },
   ], notes: 'n', missing_info: ['Budget'] };
-  const r = finalize('sequence', raw, ctx, req({ emails: 3 }), source);
+  const r = finalize('sequence', raw, ctx, req({ emails: 3, sequenceType: 'warm' }), source);
   assert.equal(r.emails.length, 3, 'capped at the request, after dropping empty ones');
   assert.deepEqual(r.emails[0].ungrounded_figures, [], '31% and 12 are in the brain and prospect');
   assert.deepEqual(r.emails[0].refs.map(x => x.id), ['pr1']);
@@ -506,13 +506,23 @@ test('sequence and call prep controls are validated, defaulted, and written into
   assert.ok(!buildUserPrompt(parseRequest({ action: 'qualify_company', prospectId: 'r1', length: 'short' }), buildBrainContext(company()), company().prospects[0], '').includes('word'));
 });
 
+test('cold sequences enforce the 40 to 80 word range regardless of the length setting', () => {
+  const ctx = buildBrainContext(company());
+  const request = req({ emails: 1, length: 'long' });
+  const result = (n) => finalize('sequence', {
+    emails: [{ subject: 'Onboarding', body: Array(n).fill('word').join(' '), angle: '', refs: [] }],
+  }, ctx, request, ctx.text);
+  for (const n of [40, 80]) assert.equal(result(n).emails[0].words, n);
+  for (const n of [39, 81]) assert.throws(() => result(n), /40 to 80 words/);
+});
+
 test('emails over the length limit are flagged, with the word count', () => {
   const ctx = buildBrainContext(company());
   const body = (n) => Array.from({ length: n }, (_, i) => 'word' + i).join(' ');
-  const out = finalize('sequence', { emails: [{ subject: 'A', body: body(60), angle: 'a', refs: [] }, { subject: 'B', body: body(88), angle: 'b', refs: [] }, { subject: 'C', body: body(200), angle: 'c', refs: [] }], notes: '', missing_info: [] }, ctx, req({ emails: 3, length: 'short' }), ctx.text);
+  const out = finalize('sequence', { emails: [{ subject: 'A', body: body(60), angle: 'a', refs: [] }, { subject: 'B', body: body(88), angle: 'b', refs: [] }, { subject: 'C', body: body(200), angle: 'c', refs: [] }], notes: '', missing_info: [] }, ctx, req({ emails: 3, length: 'short', sequenceType: 'warm' }), ctx.text);
   assert.deepEqual(out.emails.map(e => [e.words, e.over_length]), [[60, false], [88, false], [200, true]], 'a quarter over the limit is tolerated');
   assert.ok(out.warnings.some(w => /Email 3 is 200 words, over the 70 word limit/.test(w)) && !out.warnings.some(w => /Email 1 is|Email 2 is/.test(w)));
-  assert.equal(finalize('sequence', { emails: [{ subject: 'A', body: body(140), angle: 'a', refs: [] }] }, ctx, req({ emails: 1, length: 'long' }), ctx.text).emails[0].over_length, false);
+  assert.equal(finalize('sequence', { emails: [{ subject: 'A', body: body(140), angle: 'a', refs: [] }] }, ctx, req({ emails: 1, length: 'long', sequenceType: 'warm' }), ctx.text).emails[0].over_length, false);
 });
 
 test('every agent answer carries a grounding verdict and a count of the library items it used', () => {
@@ -524,8 +534,8 @@ test('every agent answer carries a grounding verdict and a count of the library 
   assert.deepEqual(out.used_items.map(u => [u.layer, u.count]), [['personas', 1], ['usecases', 1], ['proof', 1], ['offerings', 1], ['objections', 1]]);
   assert.deepEqual(out.used_items[0], { layer: 'personas', label: 'Personas', count: 1, names: ['VP Operations'] }, 'counted once however often it is cited');
   // a missing or junk verdict reads as low, never as high
-  for (const g of [undefined, null, 'high', { confidence: 'certain' }, { note: 'x' }, []]) assert.equal(finalize('sequence', { emails: [], grounding: g }, ctx, req(), ctx.text).grounding.confidence, 'low', JSON.stringify(g));
-  assert.equal(finalize('sequence', { emails: [], grounding: { confidence: 'high', note: 'n'.repeat(900) } }, ctx, req(), ctx.text).grounding.note.length, 300);
+  for (const g of [undefined, null, 'high', { confidence: 'certain' }, { note: 'x' }, []]) assert.equal(finalize('sequence', { emails: [], grounding: g }, ctx, req({ sequenceType: 'warm' }), ctx.text).grounding.confidence, 'low', JSON.stringify(g));
+  assert.equal(finalize('sequence', { emails: [], grounding: { confidence: 'high', note: 'n'.repeat(900) } }, ctx, req({ sequenceType: 'warm' }), ctx.text).grounding.note.length, 300);
   // answers to qualifying questions are not citations; the cell and transcript answers have no verdict
   const q = finalize('qualify_company', { fit: 'strong', summary: 's', reasons: [{ point: 'p', evidence: 'e', refs: ['personas:p1'] }], answers: [], matched_persona: '', matched_segment: '' }, ctx, parseRequest({ action: 'qualify_company', prospectId: 'r1' }), ctx.text);
   assert.deepEqual(q.used_items.map(u => u.layer), ['personas']);
