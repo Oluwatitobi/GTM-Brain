@@ -9,6 +9,13 @@ export const CONTEXT_KEYS = ['offer', 'icp', 'positioning', 'proof', 'voice', 'c
 const CONTEXT_LABELS: Record<string, string> = { offer: 'Offer & products', icp: 'Ideal customer profile', positioning: 'Positioning & differentiation', proof: 'Case studies & proof', voice: 'Brand voice', competitors: 'Competitors & alternatives' };
 const LAYER_LABELS: Record<string, string> = { offerings: 'Offerings', segments: 'Segments', personas: 'Personas', usecases: 'Use cases', objections: 'Objections', competitors: 'Competitors', alternatives: 'Alternatives', proof: 'Proof points', references: 'Reference customers', triggers: 'Buying triggers' };
 export const TONES = ['Conversational', 'Direct', 'Warm'] as const;
+export const SEQUENCE_TYPES = { cold: 'a cold outbound sequence: the recipient does not know us, so earn attention with relevance', warm: 'a warm outbound sequence: reference a prior touchpoint or mutual connection only if the prospect details describe one', inbound: 'an inbound follow-up: the prospect showed interest, so build on the interest the prospect details describe and never invent it', custom: 'a custom sequence: follow the extra instructions given' } as const;
+export const READING_LEVELS = { 'plain': 'plain words at about an 8th grade reading level', 'general': 'clear everyday language at about a high school reading level', 'educated': 'educated but unshowy language at about a college reading level', 'professional': 'professional business language' } as const;
+export const EMAIL_LENGTHS = { short: 70, medium: 110, long: 160 } as const;
+export const FOCUSES = { pain: 'lead with the problem and what it costs them', neutral: 'balance the problem and the outcome', benefits: 'lead with the outcomes and benefits' } as const;
+export const CTAS = { conversation: 'start a conversation with a low-pressure question', meeting: 'ask for a short meeting', intro: 'ask for an introduction to the right person', feedback: 'ask for their view or feedback', time: 'ask when would be a good time to talk', disengage: 'politely close the loop and step back', none: 'make no explicit ask' } as const;
+export const METHODOLOGIES = { SPIN: 'Situation, Problem, Implication, Need-payoff', BANT: 'Budget, Authority, Need, Timeline', MEDDIC: 'Metrics, Economic buyer, Decision criteria, Decision process, Identify pain, Champion', SPICED: 'Situation, Pain, Impact, Critical event, Decision', CHALLENGER: 'Teach, tailor, take control', CHAMP: 'Challenges, Authority, Money, Prioritization' } as const;
+
 export const MAX_TRANSCRIPT_CHARS = 60000;
 export const MIN_TRANSCRIPT_CHARS = 200;
 export const MAX_FINDINGS = 12;
@@ -35,7 +42,7 @@ const strList = (v: unknown, max: number, len: number): string[] => arr(v).filte
 
 /* ---------- Request ---------- */
 
-export interface AgentRequest { action: Action; company: string; prospectId: string; tone: string; goal: string; emails: number; sender: string; research: boolean; segmentId: string; personaId: string; offeringIds: string[]; transcript: string; label: string }
+export interface AgentRequest { action: Action; company: string; prospectId: string; tone: string; goal: string; emails: number; sender: string; research: boolean; segmentId: string; personaId: string; offeringIds: string[]; transcript: string; label: string; sequenceType: keyof typeof SEQUENCE_TYPES; readingLevel: keyof typeof READING_LEVELS; length: keyof typeof EMAIL_LENGTHS; focus: keyof typeof FOCUSES; ctas: (keyof typeof CTAS | '')[]; instructions: string; methodology: keyof typeof METHODOLOGIES | '' }
 export const MAX_CELL_OFFERINGS = 3;
 
 export function parseRequest(body: unknown): AgentRequest {
@@ -53,6 +60,17 @@ export function parseRequest(body: unknown): AgentRequest {
   const rawOfferings = body.offeringIds === undefined ? [] : body.offeringIds;
   if (!Array.isArray(rawOfferings) || rawOfferings.length > MAX_CELL_OFFERINGS || rawOfferings.some(x => typeof x !== 'string' || !x.trim() || x.length > 100)) throw new InputError(`Choose up to ${MAX_CELL_OFFERINGS} offerings.`);
   const offeringIds = [...new Set((rawOfferings as string[]).map(x => x.trim()))];
+  const pick = <T extends Record<string, unknown>>(v: unknown, set: T, def: keyof T & string, what: string): keyof T & string => {
+    if (v === undefined || v === null || v === '') return def;
+    if (typeof v !== 'string' || !(v in set)) throw new InputError(`${what} is not one of: ${Object.keys(set).join(', ')}.`);
+    return v;
+  };
+  const sequenceType = pick(body.sequenceType, SEQUENCE_TYPES, 'cold', 'The sequence type'), readingLevel = pick(body.readingLevel, READING_LEVELS, 'professional', 'The reading level');
+  const length = pick(body.length, EMAIL_LENGTHS, 'medium', 'The length'), focus = pick(body.focus, FOCUSES, 'neutral', 'The focus');
+  const rawCtas = body.ctas === undefined ? [] : body.ctas;
+  if (!Array.isArray(rawCtas) || rawCtas.length > 4) throw new InputError('Give one call to action per email, up to 4.');
+  const ctas = rawCtas.map(x => (x === '' || x === null ? '' : pick(x, CTAS, 'conversation', 'A call to action'))) as (keyof typeof CTAS | '')[];
+  const methodology = (body.methodology === undefined || body.methodology === null || body.methodology === '' ? '' : pick(body.methodology, METHODOLOGIES, 'SPIN', 'The methodology')) as keyof typeof METHODOLOGIES | '';
   let transcript = '';
   if (isTranscript) {
     transcript = str(body.transcript).replace(/\u0000/g, '').trim();
@@ -63,7 +81,7 @@ export function parseRequest(body: unknown): AgentRequest {
   if (typeof emails !== 'number' || !Number.isInteger(emails) || emails < 1 || emails > 4) throw new InputError('A sequence has 1 to 4 emails.');
   const tone = str(body.tone).trim();
   if (tone && !(TONES as readonly string[]).includes(tone)) throw new InputError('Tone must be Conversational, Direct or Warm.');
-  return { action, company: clip(str(body.company).trim(), 120), prospectId, tone: tone || 'Conversational', goal: clip(str(body.goal).trim(), 300), emails, sender: clip(str(body.sender).trim(), 80), research: body.research !== false, segmentId, personaId, offeringIds, transcript, label: clip(str(body.label).trim(), 100) };
+  return { action, company: clip(str(body.company).trim(), 120), prospectId, tone: tone || 'Conversational', goal: clip(str(body.goal).trim(), 300), emails, sender: clip(str(body.sender).trim(), 80), research: body.research !== false, segmentId, personaId, offeringIds, transcript, label: clip(str(body.label).trim(), 100), sequenceType, readingLevel, length, focus, ctas, instructions: clip(str(body.instructions).trim(), 400), methodology };
 }
 
 /** Same rules as research-company's normalizeDomain (a test keeps them in step). Returns the origin or throws. */
@@ -242,15 +260,17 @@ Task: decide how well the prospect fits the company's ICP and say why. Fit is a 
 - concerns: reasons it might not fit, such as a competitor in use or a mismatch in size.
 - recommended_next_step: one concrete action.
 - missing_info: what you would need to know to be more certain.
-- answers: the brain lists qualifying questions as lines starting "question [Q1]". Answer every question that applies to this prospect, using its id as question_id. answer is "yes", "no" or "unknown". Use "unknown" when the prospect and website text do not say; never guess. evidence is a short quote or fact from the prospect or website text that justifies a yes or no, or empty for unknown. The score is computed from your answers, so be accurate rather than generous.`,
+- answers: the brain lists qualifying questions as lines starting "question [Q1]". Answer every question that applies to this prospect, using its id as question_id. answer is "yes", "no" or "unknown". Use "unknown" when the prospect and website text do not say; never guess. evidence is a short quote or fact from the prospect or website text that justifies a yes or no, or empty for unknown. The score is computed from your answers, so be accurate rather than generous.
+- grounding: how well your brain covered this prospect. confidence is "high" when a matching persona and segment and relevant proof or use cases exist, "medium" when only part of that exists, "low" when the brain is thin or nothing matched. note is one sentence saying what carried the answer or what is missing.`,
   sequence: `${PREAMBLE}
 
 Task: write an outbound email sequence for this prospect. Follow the company's brand voice if one is given.
-- Each email has a subject, a body of at most 130 words, an angle (what this email is about), and refs to the brain items it uses.
+- Each email has a subject, a body within the word limit given in the task, an angle (what this email is about), and refs to the brain items it uses.
 - Email 1 leads with the most relevant reason the prospect might care, drawn from matching personas, use cases and triggers. Later emails use a different angle, such as proof, an objection, or a competitor comparison, and never repeat earlier text.
 - Use proof points or reference customers only if they appear in <brain>. Do not quote figures that are not in <brain> or <prospect>.
 - End with a low-pressure next step. Sign with the sender name if one is given.
-- notes: one or two sentences on the strategy. missing_info: facts that would make the emails stronger.`,
+- notes: one or two sentences on the strategy. missing_info: facts that would make the emails stronger.
+- grounding: how well your brain covered this prospect. confidence is "high" when a matching persona and segment and relevant proof or use cases exist, "medium" when only part of that exists, "low" when the brain is thin or nothing matched. note is one sentence saying what carried the answer or what is missing.`,
   generate_icp_cell: `${PREAMBLE}
 
 Task: write the messaging cell for ONE persona inside ONE segment, for the offerings and goal given in <focus>. Items linked to the persona, segment or offerings in <brain> are the most relevant evidence.
@@ -282,12 +302,14 @@ Task: prepare the rep for a call with this prospect.
 - talking_points: the points to make, tied to the prospect's situation.
 - likely_objections: objections this prospect might raise, each with a response drawn from the brain's objections and proof.
 - proof_to_cite: proof points or reference customers worth mentioning, only if they exist in <brain>.
-- risks: things that could derail the call.`,
+- risks: things that could derail the call. When a methodology is named in the task, each discovery question has an element: the part of the methodology it covers, otherwise empty.
+- grounding: how well your brain covered this prospect. confidence is "high" when a matching persona and segment and relevant proof or use cases exist, "medium" when only part of that exists, "low" when the brain is thin or nothing matched. note is one sentence saying what carried the answer or what is missing.`,
 };
 
 const refsSchema = { type: 'array', items: { type: 'string' } };
 const obj = (properties: Record<string, unknown>) => ({ type: 'object', properties, required: Object.keys(properties), additionalProperties: false });
 const LAYERS_ENUM = { type: 'string', enum: [...LAYER_KEYS] };
+const groundingSchema = obj({ confidence: { type: 'string', enum: ['low', 'medium', 'high'] }, note: { type: 'string' } });
 const pointList = () => ({ type: 'array', items: obj({ point: { type: 'string' }, refs: refsSchema }) });
 export const SCHEMAS: Record<Action, unknown> = {
   analyze_transcript: obj({
@@ -308,18 +330,21 @@ export const SCHEMAS: Record<Action, unknown> = {
     matched_persona: { type: 'string' }, matched_segment: { type: 'string' },
     answers: { type: 'array', items: obj({ question_id: { type: 'string' }, answer: { type: 'string', enum: ['yes', 'no', 'unknown'] }, evidence: { type: 'string' } }) },
     concerns: { type: 'array', items: { type: 'string' } }, recommended_next_step: { type: 'string' }, missing_info: { type: 'array', items: { type: 'string' } },
+    grounding: groundingSchema,
   }),
   sequence: obj({
     emails: { type: 'array', items: obj({ subject: { type: 'string' }, body: { type: 'string' }, angle: { type: 'string' }, refs: refsSchema }) },
     notes: { type: 'string' }, missing_info: { type: 'array', items: { type: 'string' } },
+    grounding: groundingSchema,
   }),
   call_prep: obj({
     objective: { type: 'string' },
-    discovery_questions: { type: 'array', items: obj({ question: { type: 'string' }, why: { type: 'string' }, refs: refsSchema }) },
+    discovery_questions: { type: 'array', items: obj({ question: { type: 'string' }, why: { type: 'string' }, element: { type: 'string' }, refs: refsSchema }) },
     talking_points: { type: 'array', items: obj({ point: { type: 'string' }, refs: refsSchema }) },
     likely_objections: { type: 'array', items: obj({ objection: { type: 'string' }, response: { type: 'string' }, refs: refsSchema }) },
     proof_to_cite: { type: 'array', items: obj({ point: { type: 'string' }, refs: refsSchema }) },
     risks: { type: 'array', items: { type: 'string' } },
+    grounding: groundingSchema,
   }),
 };
 
@@ -327,6 +352,13 @@ export function focusText(req: AgentRequest, inputs: { roots: CellInput[] }): st
   const label = (x: CellInput) => `[${x.layer}:${x.id}] ${x.name}`;
   const [seg, per, ...off] = inputs.roots;
   return [`Segment: ${label(seg)}`, `Persona: ${label(per)}`, off.length ? `Offerings: ${off.map(label).join('; ')}` : 'Offerings: all offerings in the brain that fit', req.goal ? `Goal of this motion: ${req.goal}` : ''].filter(Boolean).join('\n');
+}
+
+/** The sequence controls, written out for the model. Email limits are words, counted when the answer comes back. */
+export function sequenceTask(req: AgentRequest): string {
+  const steps = Array.from({ length: req.emails }, (_, i) => req.ctas[i] ? `Email ${i + 1} call to action: ${CTAS[req.ctas[i] as keyof typeof CTAS]}.` : '').filter(Boolean);
+  return [`Write ${req.emails} email${req.emails === 1 ? '' : 's'} for ${SEQUENCE_TYPES[req.sequenceType]}.`, `Tone: ${req.tone}. Use ${READING_LEVELS[req.readingLevel]}. Keep each body under ${EMAIL_LENGTHS[req.length]} words. Focus: ${FOCUSES[req.focus]}.`,
+    req.goal && `Goal of the sequence: ${req.goal}.`, req.sender && `Sender name: ${req.sender}.`, ...steps, req.instructions && `Extra instructions from the sender: ${req.instructions}`].filter(Boolean).join(' ');
 }
 
 /** Which of the owner's guidance applies to which action. */
@@ -347,8 +379,8 @@ function buildUserPromptBase(req: AgentRequest, ctx: BrainContext, prospect: Obj
   if (req.action === 'generate_icp_cell') return `<brain>\n${escapeTagged(ctx.text)}\n</brain>\n\n<focus>\n${escapeTagged(focus)}\n</focus>\n\nWrite the messaging cell for this persona and segment.`;
   if (!prospect) throw new InputError('Choose a prospect.');
   const task = req.action === 'sequence'
-    ? `Write ${req.emails} email${req.emails === 1 ? '' : 's'}. Tone: ${req.tone}.${req.goal ? ` Goal of the sequence: ${req.goal}.` : ''}${req.sender ? ` Sender name: ${req.sender}.` : ''}`
-    : req.action === 'qualify_company' ? 'Qualify this prospect.' : 'Prepare the call.';
+    ? sequenceTask(req)
+    : req.action === 'qualify_company' ? 'Qualify this prospect.' : req.methodology ? `Prepare the call. Structure the discovery questions and talking points around ${req.methodology} (${METHODOLOGIES[req.methodology]}), and set each discovery question's element to the part of ${req.methodology} it covers.` : 'Prepare the call.';
   return `<brain>\n${escapeTagged(ctx.text)}\n</brain>\n\n<prospect>\n${escapeTagged(prospectText(prospect))}\n</prospect>\n\n${siteText ? `<website_text>\n${escapeTagged(clip(siteText, MAX_SITE_CHARS))}\n</website_text>\n\n` : ''}${task}`;
 }
 
@@ -465,8 +497,35 @@ export function scoreFit(rawAnswers: unknown, questions: Map<string, QuestionRef
 export const fitFromScore = (score: number | null, disqualified: boolean): 'strong' | 'moderate' | 'weak' | null =>
   score === null ? null : disqualified || score < 40 ? 'weak' : score < 70 ? 'moderate' : 'strong';
 
+export const countWords = (text: string): number => text.split(/\s+/).filter(Boolean).length;
+
+export interface UsedItems { layer: string; label: string; count: number; names: string[] }
+/** Which library items an answer actually cites, counted from its refs and grouped by kind. Computed here, not by the model. */
+export function usedItems(answer: unknown): UsedItems[] {
+  const found = new Map<string, Map<string, string>>();
+  const walk = (v: unknown, key = ''): void => {
+    if (key === 'answers') return; // the questions answered are not citations
+    if (Array.isArray(v)) { v.forEach(x => walk(x, key)); return; }
+    if (!isObj(v)) return;
+    if (typeof v.layer === 'string' && typeof v.id === 'string' && typeof v.name === 'string' && (LAYER_KEYS as readonly string[]).includes(v.layer)) {
+      if (!found.has(v.layer)) found.set(v.layer, new Map());
+      found.get(v.layer)!.set(v.id, v.name);
+      return;
+    }
+    for (const [k, x] of Object.entries(v)) walk(x, k);
+  };
+  walk(answer);
+  return [...found].map(([layer, items]) => ({ layer, label: LAYER_LABELS[layer], count: items.size, names: [...items.values()].slice(0, 5) }));
+}
+
 export function finalize(action: Action, raw: unknown, ctx: BrainContext, req: AgentRequest, sourceText: string, company?: Obj) {
-  return stripDashes(finalizeInner(action, raw, ctx, req, sourceText, company));
+  const out = finalizeInner(action, raw, ctx, req, sourceText, company) as Record<string, unknown>;
+  if (action === 'qualify_company' || action === 'sequence' || action === 'call_prep') {
+    const g = isObj(raw) && isObj(raw.grounding) ? raw.grounding : {};
+    out.grounding = { confidence: ['low', 'medium', 'high'].includes(str(g.confidence)) ? str(g.confidence) : 'low', note: clip(str(g.note), 300) };
+    out.used_items = usedItems(out);
+  }
+  return stripDashes(out);
 }
 function finalizeInner(action: Action, raw: unknown, ctx: BrainContext, req: AgentRequest, sourceText: string, company?: Obj) {
   const o = isObj(raw) ? raw : {};
@@ -483,8 +542,9 @@ function finalizeInner(action: Action, raw: unknown, ctx: BrainContext, req: Age
     const emails = arr(o.emails).filter(isObj).map(e => {
       const body = clip(str(e.body).trim(), 1500);
       return { subject: clip(str(e.subject).trim(), 120), body, angle: clip(str(e.angle), 200), refs: checkRefs(e.refs, ctx.refs, dropped), ungrounded_figures: ungroundedFigures(body, sourceText) };
-    }).filter(e => e.subject && e.body).slice(0, req.emails);
-    return { emails, notes: clip(str(o.notes), 600), missing_info: strList(o.missing_info, 8, 200), warnings: emails.flatMap((e, i) => e.ungrounded_figures.length ? [`Email ${i + 1} mentions ${e.ungrounded_figures.join(', ')}, which is not in your brain or the prospect details. Check it before sending.`] : []), dropped_refs: dropped.n };
+    }).filter(e => e.subject && e.body).slice(0, req.emails).map(e => { const words = countWords(e.body); return { ...e, words, over_length: words > Math.ceil(EMAIL_LENGTHS[req.length] * 1.25) }; });
+    const lengthWarnings = emails.flatMap((e, i) => e.over_length ? [`Email ${i + 1} is ${e.words} words, over the ${EMAIL_LENGTHS[req.length]} word limit. Shorten it before sending.`] : []);
+    return { emails, notes: clip(str(o.notes), 600), missing_info: strList(o.missing_info, 8, 200), warnings: [...lengthWarnings, ...emails.flatMap((e, i) => e.ungrounded_figures.length ? [`Email ${i + 1} mentions ${e.ungrounded_figures.join(', ')}, which is not in your brain or the prospect details. Check it before sending.`] : [])], dropped_refs: dropped.n };
   }
   if (action === 'analyze_transcript') {
     const haystack = normalizeForQuote(req.transcript);
@@ -530,7 +590,7 @@ function finalizeInner(action: Action, raw: unknown, ctx: BrainContext, req: Age
   const section = <T,>(v: unknown, f: (x: Obj) => T | null, max: number): T[] => arr(v).filter(isObj).slice(0, max).map(f).filter((x): x is T => x !== null);
   return {
     objective: clip(str(o.objective), 400),
-    discovery_questions: section(o.discovery_questions, q => str(q.question) ? { question: clip(str(q.question), 300), why: clip(str(q.why), 300), refs: checkRefs(q.refs, ctx.refs, dropped) } : null, 8),
+    discovery_questions: section(o.discovery_questions, q => str(q.question) ? { question: clip(str(q.question), 300), why: clip(str(q.why), 300), element: clip(str(q.element), 60), refs: checkRefs(q.refs, ctx.refs, dropped) } : null, 8),
     talking_points: section(o.talking_points, t => str(t.point) ? { point: clip(str(t.point), 400), refs: checkRefs(t.refs, ctx.refs, dropped) } : null, 8),
     likely_objections: section(o.likely_objections, x => str(x.objection) ? { objection: clip(str(x.objection), 300), response: clip(str(x.response), 500), refs: checkRefs(x.refs, ctx.refs, dropped) } : null, 6),
     proof_to_cite: section(o.proof_to_cite, t => str(t.point) ? { point: clip(str(t.point), 400), refs: checkRefs(t.refs, ctx.refs, dropped) } : null, 6),
