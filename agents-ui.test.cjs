@@ -1,7 +1,7 @@
 const test=require('node:test');const assert=require('node:assert/strict');const fs=require('fs');const vm=require('vm');
 
 function load({fetchImpl,token='jwt-abc'}={}){
-  const nodes=new Map(),saved=new Map(),calls=[],listeners={click:[],change:[],input:[]};
+  const nodes=new Map(),saved=new Map(),calls=[],listeners={click:[],change:[],input:[],toggle:[]};
   const node=s=>{if(!nodes.has(s))nodes.set(s,{value:'',style:{},dataset:{},classList:{toggle(){}},scrollIntoView(){},showModal(){},close(){},addEventListener(){}});return nodes.get(s)};
   const ctx={console,crypto:require('crypto').webcrypto,localStorage:{getItem:k=>saved.get(k)||null,setItem:(k,v)=>saved.set(k,v)},document:{querySelector:node,querySelectorAll:()=>[],addEventListener(t,f){if(listeners[t])listeners[t].push(f)}},setTimeout:()=>{},Blob,URL,AbortSignal,navigator:{clipboard:{writeText:async t=>{ctx.__copied=t}}},FormData:class{[Symbol.iterator](){return [][Symbol.iterator]()}}};
   ctx.GTM_AUTH_CONFIG={url:'https://proj.supabase.co',key:'sb_publishable_test'};
@@ -181,4 +181,112 @@ test('a disqualified fit check says so, an old answer with no score still render
   body=qualifyBody();Object.assign(body.result,{score:'<img src=x>'});
   h=load({fetchImpl:async()=>okResponse(body)});h.html();await h.run("AgentsUI.run('qualify_company')");
   assert.ok(!h.html().includes('<img src=x>')&&!h.html().includes('Score '));
+});
+
+test('the options form shows one call to action per email, locks the length for cold sequences, and explains why',()=>{
+  const h=load();
+  let html=h.html();
+  for(const id of ['agentType','agentLevel','agentLength','agentFocus','agentInstructions','agentMethod'])assert.ok(html.includes('id="'+id+'"'),id);
+  assert.equal((html.match(/id="agentCta\d"/g)||[]).length,3,'three emails, three call-to-action rows');
+  assert.ok(/id="agentLength"[^>]*disabled/.test(html)&&html.includes('Cold emails are always 40 to 80 words'));
+  h.run("Object.assign(AgentsUI.choice,{sequenceType:'warm',emails:2})");
+  html=h.html();
+  assert.equal((html.match(/id="agentCta\d"/g)||[]).length,2);
+  assert.ok(!/id="agentLength"[^>]*disabled/.test(html)&&!html.includes('Cold emails are always'));
+  h.run("AgentsUI.choice.sequenceType='custom'");
+  assert.ok(h.html().includes('follows your extra instructions'));
+  assert.ok(h.html().includes('value="SPIN"')&&h.html().includes('Lead with the problem')&&h.html().includes('Ask for a short meeting'));
+});
+
+test('changing the number of emails or the sequence type redraws the form; other choices do not',()=>{
+  const h=load();h.html();
+  h.run("view='layers';layersView=()=>{globalThis.__redraws=(globalThis.__redraws||0)+1}");
+  h.fire('change',{target:{dataset:{agent:'tone'},value:'Warm'}});
+  h.fire('change',{target:{dataset:{agent:'focus'},value:'pain'}});
+  assert.equal(h.ctx.__redraws||0,0);
+  h.fire('change',{target:{dataset:{agent:'emails'},value:'2'}});
+  h.fire('change',{target:{dataset:{agent:'sequenceType'},value:'warm'}});
+  assert.equal(h.ctx.__redraws,2);
+  h.fire('toggle',{target:{dataset:{agentDetails:''},open:true}});
+  assert.ok(h.html().includes('data-agent-details open'),'the disclosure stays open across redraws');
+});
+
+test('a sequence sends every control, trims the call to actions to the email count, and falls back to safe values',async()=>{
+  const h=load({fetchImpl:async()=>okResponse(seqBody())});h.html();
+  h.run("Object.assign(AgentsUI.choice,{emails:2,sequenceType:'inbound',readingLevel:'plain',length:'short',focus:'benefits',cta1:'meeting',cta2:'',cta3:'intro',instructions:'  Mention SOC 2  '})");
+  await h.run("AgentsUI.run('sequence')");
+  const b=JSON.parse(h.calls[0].opts.body);
+  assert.deepEqual([b.sequenceType,b.readingLevel,b.length,b.focus,b.instructions],['inbound','plain','short','benefits','Mention SOC 2']);
+  assert.deepEqual(b.ctas,['meeting',''],'one entry per email; the third is dropped');
+  assert.ok(!('methodology' in b));
+  // nothing chosen: no ctas or instructions are sent, defaults are explicit
+  const g=load({fetchImpl:async()=>okResponse(seqBody())});g.html();
+  await g.run("AgentsUI.run('sequence')");
+  const d=JSON.parse(g.calls[0].opts.body);
+  assert.deepEqual([d.sequenceType,d.readingLevel,d.length,d.focus],['cold','professional','medium','neutral']);
+  assert.ok(!('ctas' in d)&&!('instructions' in d));
+  // junk in the form state never reaches the server
+  const k=load({fetchImpl:async()=>okResponse(seqBody())});k.html();
+  k.run("Object.assign(AgentsUI.choice,{sequenceType:'__proto__',readingLevel:'constructor',length:'huge',focus:'x',cta1:'toString',instructions:'i'.repeat(900)})");
+  await k.run("AgentsUI.run('sequence')");
+  const j=JSON.parse(k.calls[0].opts.body);
+  assert.deepEqual([j.sequenceType,j.readingLevel,j.length,j.focus],['cold','professional','medium','neutral']);
+  assert.ok(!('ctas' in j));assert.equal(j.instructions.length,400);
+});
+
+test('call prep sends the chosen method only, and qualify never sends sequence or method options',async()=>{
+  const h=load({fetchImpl:async()=>okResponse(prepBody())});h.html();
+  await h.run("AgentsUI.run('call_prep')");
+  assert.ok(!('methodology' in JSON.parse(h.calls[0].opts.body)),'no method chosen');
+  h.run("AgentsUI.choice.methodology='MEDDIC'");
+  await h.run("AgentsUI.run('call_prep')");
+  const b=JSON.parse(h.calls[1].opts.body);
+  assert.equal(b.methodology,'MEDDIC');assert.ok(!('sequenceType' in b)&&!('ctas' in b));
+  h.run("AgentsUI.choice.methodology='nope'");
+  await h.run("AgentsUI.run('call_prep')");
+  assert.ok(!('methodology' in JSON.parse(h.calls[2].opts.body)),'an unknown method is not sent');
+  const q=load();q.html();q.run("AgentsUI.choice.methodology='SPIN';AgentsUI.choice.sequenceType='warm'");
+  await q.run("AgentsUI.run('qualify_company')");
+  const qb=JSON.parse(q.calls[0].opts.body);
+  assert.ok(!('methodology' in qb)&&!('sequenceType' in qb)&&!('instructions' in qb));
+});
+
+test('every answer shows how well the brain grounded it and which library items it used; low confidence is flagged',async()=>{
+  const used=[{layer:'personas',label:'Personas',count:2,names:['VP Operations','CFO']},{layer:'proof',label:'Proof points',count:1,names:['Northwind result']}];
+  for(const [make,expect] of [[qualifyBody,'qualify_company'],[seqBody,'sequence'],[prepBody,'call_prep']]){
+    const body=make();body.result.grounding={confidence:'high',note:'Persona and proof matched.'};body.result.used_items=used;
+    const h=load({fetchImpl:async()=>okResponse(body)});h.html();
+    await h.run("AgentsUI.run('"+expect+"')");
+    const html=h.html();
+    assert.ok(html.includes('Grounding: High')&&html.includes('Persona and proof matched.'),expect);
+    assert.ok(html.includes('Used 3 library items: Personas (2: VP Operations, CFO); Proof points (1: Northwind result).'),expect);
+    assert.ok(!/pill stale">Grounding/.test(html),'high confidence is not flagged');
+  }
+  const low=qualifyBody();low.result.grounding={confidence:'low',note:'Brain is thin.'};low.result.used_items=[];
+  let h=load({fetchImpl:async()=>okResponse(low)});h.html();await h.run("AgentsUI.run('qualify_company')");
+  assert.ok(/pill stale">Grounding: Low/.test(h.html())&&h.html().includes('No library items were used'));
+  // old answers without the new fields still render, and hostile values are escaped or ignored
+  h=load();h.html();await h.run("AgentsUI.run('qualify_company')");
+  assert.ok(!h.html().includes('Grounding')&&h.html().includes('Strong fit'));
+  const evil=qualifyBody();evil.result.grounding={confidence:'<b>high</b>',note:'<img src=x onerror=1>'};evil.result.used_items=[{label:'<i>L</i>',count:'2',names:['<u>n</u>']},{label:'x',count:0,names:[]},null,{count:3}];
+  h=load({fetchImpl:async()=>okResponse(evil)});h.html();await h.run("AgentsUI.run('qualify_company')");
+  const html=h.html();
+  assert.ok(!html.includes('<img src=x')&&!html.includes('<i>L</i>')&&!html.includes('<u>n</u>')&&!html.includes('<b>high</b>'));
+  assert.ok(/Grounding: Low/.test(html),'an unknown confidence reads as low');
+  assert.ok(html.includes('Used 2 library items: &lt;i&gt;L&lt;/i&gt; (2: &lt;u&gt;n&lt;/u&gt;).'));
+});
+
+test('sequence emails show their word count and a flag when over the limit, and call prep questions show the method element',async()=>{
+  const body=seqBody();body.result.emails[0].words=62;body.result.emails[0].over_length=false;body.result.emails[1].words=205;body.result.emails[1].over_length=true;
+  let h=load({fetchImpl:async()=>okResponse(body)});h.html();await h.run("AgentsUI.run('sequence')");
+  let html=h.html();
+  assert.ok(html.includes('Angle: proof · 62 words')&&html.includes('Angle: claim · 205 words'));
+  assert.equal((html.match(/Over the length limit/g)||[]).length,1);
+  const prep=prepBody();prep.result.discovery_questions[0].element='Implication <b>I</b>';
+  h=load({fetchImpl:async()=>okResponse(prep)});h.html();await h.run("AgentsUI.run('call_prep')");
+  html=h.html();
+  assert.ok(html.includes('Implication &lt;b&gt;I&lt;/b&gt;')&&!html.includes('<b>I</b>'));
+  // answers from before this release have no counts or elements and still render
+  h=load({fetchImpl:async()=>okResponse(seqBody())});h.html();await h.run("AgentsUI.run('sequence')");
+  assert.ok(h.html().includes('Angle: proof')&&!h.html().includes('words</p>'));
 });

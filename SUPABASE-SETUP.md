@@ -120,3 +120,9 @@ Validation: `npm test` covers the logic, every in-app flow with a mocked functio
 - **Richer fields** on every layer (for example competitors: why we win and why we lose; alternatives: who champions it and hidden costs). Existing items are untouched; new fields are optional.
 - **Guidance** tab: standing instructions per kind of item for generating, refining and matching. The AI follows them on top of its fixed rules and cannot be told to break those rules.
 - No new migration. Redeploy `brain-agents` and `brain-mcp` (connected tools now see qualifying questions).
+
+## Agent controls and grounding
+
+- **Sequence and call options** (Agents tab): sequence type (cold, warm, inbound, custom), reading level, email length, focus, one call to action per email, up to 400 characters of extra instructions, and a call prep method (SPIN, BANT, MEDDIC, SPICED, Challenger, CHAMP). Cold sequences are always 40 to 80 words per email, so the length setting only applies to the other types. Choices are checked again on the server.
+- **Every answer** shows a grounding verdict (High, Medium or Low, with a one-sentence reason) and which library items it used. Low means the brain was thin for this prospect. Sequence emails show their word count and a flag when they run over the limit; call prep questions show which part of the chosen method they cover.
+- No new migration. Redeploy `brain-agents`; nothing else changes.
