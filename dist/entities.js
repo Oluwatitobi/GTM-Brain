@@ -5,18 +5,28 @@
    created only when first used, because the database requires a brand-new workspace's company to have no extra keys. */
 (function(){
 const SPECS={
-  offerings:{label:'Offerings',single:'offering',icon:'◈',desc:'What you sell and how each offering is positioned.',fields:[['features','Core features'],['pricing','Pricing & packaging']]},
-  segments:{label:'Segments',single:'segment',icon:'◎',desc:'Industries and company types you serve.',fields:[['firmographics','Firmographics (industry, size, region)'],['priorities','What this segment cares about']]},
-  personas:{label:'Personas',single:'persona',icon:'◇',desc:'Buyers and users, with their roles, priorities and concerns.',fields:[['kind','Buyer or user'],['pains','Pain points'],['goals','Goals'],['responsibilities','Responsibilities'],['messaging','Messaging guidance'],['questions','Qualifying questions']]},
-  usecases:{label:'Use cases',single:'use case',icon:'▤',desc:'Scenarios where customers use what you sell.',fields:[['problem','Problem'],['outcome','Desired outcome'],['how','How it works']]},
-  objections:{label:'Objections',single:'objection',icon:'⚑',desc:'Pushback buyers raise, and how to respond.',fields:[['response','Recommended response'],['reframe','Reframe'],['evidence','Evidence to cite']]},
-  competitors:{label:'Competitors',single:'competitor',icon:'⇄',desc:'Named competitors and how you differ.',fields:[['strengths','Their strengths'],['weaknesses','Their weaknesses'],['counter','Counter-positioning']]},
-  alternatives:{label:'Alternatives',single:'alternative',icon:'↔',desc:'Other ways buyers solve it, including doing nothing.',fields:[['why','Why buyers choose it'],['gap','Where it falls short']]},
-  proof:{label:'Proof points',single:'proof point',icon:'✓',desc:'Measured results, quotes, awards and certifications.',fields:[['metric','Result or metric'],['customer','Customer'],['context','Context']]},
-  references:{label:'Reference customers',single:'reference customer',icon:'★',desc:'Customers who can be named or referred to.',fields:[['customer','Customer name'],['story','Story'],['permission','Contact or permission']]},
-  triggers:{label:'Buying triggers',single:'trigger',icon:'⚡',desc:'Events that make a company ready to buy.',fields:[['signal','How to spot it'],['timing','Why it matters now']]}
+  offerings:{label:'Offerings',single:'offering',icon:'◈',desc:'What you sell and how each offering is positioned.',fields:[['features','Core features'],['pricing','Pricing & packaging'],['differentiators','What makes it different'],['statusQuo','What it replaces (the status quo)'],['benefits','Customer benefits']]},
+  segments:{label:'Segments',single:'segment',icon:'◎',desc:'Industries and company types you serve.',fields:[['firmographics','Firmographics (industry, size, region)'],['priorities','What this segment cares about'],['pressures','Market pressures'],['buyingDynamics','How they buy'],['fit','Why they are a strong fit']]},
+  personas:{label:'Personas',single:'persona',icon:'◇',desc:'Buyers and users, with their roles, priorities and concerns.',fields:[['kind','Buyer or user'],['pains','Pain points'],['goals','Goals'],['responsibilities','Responsibilities'],['messaging','Messaging guidance'],['questions','Qualifying questions'],['concerns','Key concerns'],['buyingRole','Buying role and experience'],['whyWeMatter','Why we matter to them'],['titles','Common job titles']]},
+  usecases:{label:'Use cases',single:'use case',icon:'▤',desc:'Scenarios where customers use what you sell.',fields:[['problem','Problem'],['outcome','Desired outcome'],['how','How it works'],['drivers','Business drivers'],['impact','Business impact']]},
+  objections:{label:'Objections',single:'objection',icon:'⚑',desc:'Pushback buyers raise, and how to respond.',fields:[['response','Recommended response'],['reframe','Reframe'],['evidence','Evidence to cite'],['concern','Underlying concern'],['misconceptions','Assumptions and misconceptions'],['probe','What to probe']]},
+  competitors:{label:'Competitors',single:'competitor',icon:'⇄',desc:'Named competitors and how you differ.',fields:[['strengths','Their strengths'],['weaknesses','Their weaknesses'],['counter','Counter-positioning'],['positioning','How they position'],['winReasons','Why we win'],['lossReasons','Why we lose']]},
+  alternatives:{label:'Alternatives',single:'alternative',icon:'↔',desc:'Other ways buyers solve it, including doing nothing.',fields:[['why','Why buyers choose it'],['gap','Where it falls short'],['champions','Who champions it'],['hiddenCosts','Hidden costs and pitfalls']]},
+  proof:{label:'Proof points',single:'proof point',icon:'✓',desc:'Measured results, quotes, awards and certifications.',fields:[['metric','Result or metric'],['customer','Customer'],['context','Context'],['supports','What it supports'],['phrasing','How we talk about it'],['whyItMatters','Why it matters']]},
+  references:{label:'Reference customers',single:'reference customer',icon:'★',desc:'Customers who can be named or referred to.',fields:[['customer','Customer name'],['story','Story'],['permission','Contact or permission'],['challenge','Their challenge'],['whyChose','Why they chose us'],['impact','Impact they saw'],['stakeholders','Stakeholders involved']]},
+  triggers:{label:'Buying triggers',single:'trigger',icon:'⚡',desc:'Events that make a company ready to buy.',fields:[['signal','How to spot it'],['timing','Why it matters now'],['urgency','Why it creates urgency'],['whoFeels','Who feels it most'],['costOfInaction','Cost of inaction'],['howWeHelp','How we help at that moment']]}
 };
 const CONF=['high','medium','low'];
+/* Qualifying questions: a question tells you whether a prospect fits. "good" counts for them on yes, "bad" (a disqualifier) counts against; weight says how much, and "instant" settles it. */
+const QUESTION_LAYERS=['offerings','segments','personas'],QUESTION_FIT=['good','bad'],QUESTION_WEIGHT=['low','medium','high','instant'],MAX_QUESTIONS=12;
+function cleanQuestions(list){
+  const out=[];
+  for(const q of Array.isArray(list)?list:[]){
+    const text=clip(q&&q.text,300);if(!text||out.length>=MAX_QUESTIONS)continue;
+    out.push({id:typeof (q&&q.id)==='string'&&q.id.trim()?q.id.trim().slice(0,40):uid(),text,why:clip(q&&q.why,300),fit:QUESTION_FIT.includes(q&&q.fit)?q.fit:'good',weight:QUESTION_WEIGHT.includes(q&&q.weight)?q.weight:'medium'});
+  }
+  return out;
+}
 const MAX_FIELD=2000,MAX_REVISIONS=150,MAX_REVISION_BYTES=500000,MAX_SUGGESTIONS=300;
 
 const clip=(s,n)=>{s=typeof s==='string'?s.trim():'';return s.length>n?s.slice(0,n-1).trimEnd()+'…':s};
@@ -39,7 +49,7 @@ function linksOf(c,layer,id){
 
 /* ---------- Revisions ---------- */
 function snap(c,layer,item){
-  return {name:item.name,summary:item.summary||'',details:item.details||'',confidence:item.confidence||'',active:item.active!==false,origin:item.origin||'manual',fields:{...(item.fields||{})},sources:(item.sources||[]).map(s=>({url:s.url,title:s.title})),linkedTo:linksOf(c,layer,item.id).map(l=>({layer:l.layer,id:l.id}))};
+  return {name:item.name,summary:item.summary||'',details:item.details||'',confidence:item.confidence||'',active:item.active!==false,origin:item.origin||'manual',fields:{...(item.fields||{})},...(QUESTION_LAYERS.includes(layer)?{questions:(item.questions||[]).map(q=>({...q}))}:{}),sources:(item.sources||[]).map(s=>({url:s.url,title:s.title})),linkedTo:linksOf(c,layer,item.id).map(l=>({layer:l.layer,id:l.id}))};
 }
 function trimRevisions(c){
   while(c.revisions.length>MAX_REVISIONS)c.revisions.pop();
@@ -53,7 +63,10 @@ function recordRevision(c,r){
 
 /* ---------- Create, update, delete, toggle ---------- */
 function cleanData(layer,d){
-  return {name:clip(d.name,160),summary:clip(d.summary,1000),details:clip(d.details,6000),confidence:CONF.includes(d.confidence)?d.confidence:'',fields:cleanFields(layer,d.fields),sources:cleanSources(d.sources)};
+  const o={name:clip(d.name,160),summary:clip(d.summary,1000),details:clip(d.details,6000),confidence:CONF.includes(d.confidence)?d.confidence:'',fields:cleanFields(layer,d.fields),sources:cleanSources(d.sources)};
+  /* Only when the caller sent questions: research, suggestions and refinements never touch them. */
+  if(QUESTION_LAYERS.includes(layer)&&d.questions!==undefined)o.questions=cleanQuestions(d.questions);
+  return o;
 }
 /** Creates an item, or updates the one named by opts.id with the full data given. */
 function applyEntity(c,layer,data,opts={}){
@@ -65,9 +78,11 @@ function applyEntity(c,layer,data,opts={}){
   if(item){
     const before=snap(c,layer,item);
     Object.assign(item,clean,{updated:now});
+    if(item.questions&&!item.questions.length)delete item.questions;
     recordRevision(c,{now,layer,entityId:item.id,entityName:item.name,action:'update',before,after:snap(c,layer,item),source,suggestionId:opts.suggestionId});
   }else{
     item={id:opts.newId||uid(),active:true,origin:opts.origin||(source.type==='manual'?'manual':source.type),...clean,updated:now};
+    if(item.questions&&!item.questions.length)delete item.questions;
     ensureLayer(c,layer).unshift(item);
     recordRevision(c,{now,layer,entityId:item.id,entityName:item.name,action:'create',after:snap(c,layer,item),source,suggestionId:opts.suggestionId});
   }
@@ -157,7 +172,7 @@ function rejectSuggestion(c,id,opts={}){
 function restoreRevision(c,revId,opts={}){
   const rev=(Array.isArray(c.revisions)?c.revisions:[]).find(r=>r.id===revId);if(!rev)throw Error('That revision no longer exists.');
   const now=opts.now||new Date().toISOString(),source={type:'restore',label:'Restored a change from '+rev.at.slice(0,10)};
-  const data=b=>({name:b.name,summary:b.summary,details:b.details,confidence:b.confidence,fields:b.fields,sources:b.sources});
+  const data=b=>({name:b.name,summary:b.summary,details:b.details,confidence:b.confidence,fields:b.fields,sources:b.sources,...(Array.isArray(b.questions)?{questions:b.questions}:{})});
   if(rev.action==='create'){
     if(!find(c,rev.layer,rev.entityId))throw Error('That item no longer exists.');
     removeEntity(c,rev.layer,rev.entityId,{now,source});return null;
@@ -172,6 +187,7 @@ function restoreRevision(c,revId,opts={}){
   const item=find(c,rev.layer,rev.entityId);if(!item)throw Error('That item no longer exists.');
   const before=snap(c,rev.layer,item);
   Object.assign(item,cleanData(rev.layer,data(rev.before)),{active:rev.before.active!==false,updated:now});
+  if(item.questions&&!item.questions.length)delete item.questions;
   recordRevision(c,{now,layer:rev.layer,entityId:item.id,entityName:item.name,action:'update',before,after:snap(c,rev.layer,item),source});
   if(rev.before.linkedTo)setLinks(c,rev.layer,item.id,rev.before.linkedTo,{now,source});
   return item;
@@ -188,5 +204,5 @@ function stripDashes(v,key){
   return v;
 }
 globalThis.stripDashes=stripDashes;
-globalThis.Entities={SPECS,CONF,linksOf,applyEntity,removeEntity,toggleEntity,setLinks,addSuggestion,acceptSuggestion,rejectSuggestion,pendingSuggestions,restoreRevision,recordRevision,refineData,find,snap,MAX_REVISIONS};
+globalThis.Entities={QUESTION_LAYERS,QUESTION_FIT,QUESTION_WEIGHT,MAX_QUESTIONS,cleanQuestions,SPECS,CONF,linksOf,applyEntity,removeEntity,toggleEntity,setLinks,addSuggestion,acceptSuggestion,rejectSuggestion,pendingSuggestions,restoreRevision,recordRevision,refineData,find,snap,MAX_REVISIONS};
 })();

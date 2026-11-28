@@ -75,9 +75,11 @@ function linkedItems(company: Obj, layer: string, item: Obj) {
   for (const k of LAYER_KEYS) for (const x of arr(layers[k]).filter(isObj)) if (arr(x.links).filter(isObj).some(l => l.layer === layer && l.id === item.id)) add(k, x);
   return [...found.values()].slice(0, 30);
 }
+/** Qualifying questions on offerings, segments and personas, as plain data for tools that score or screen leads. */
+const questionsOf = (i: Obj) => arr(i.questions).filter(isObj).slice(0, 12).map(q => ({ question: clip(str(q.text), 300), how_to_check: clip(str(q.why), 300), type: q.fit === 'bad' ? 'disqualifier' : 'good_fit', weight: ['low', 'medium', 'high', 'instant'].includes(str(q.weight)) ? str(q.weight) : 'medium' })).filter(q => q.question);
 function shapeLayerItem(i: Obj, detail: boolean, linked?: { layer: string; id: string; name: string }[]) {
-  const fields = fieldsOf(i);
-  return { id: str(i.id), name: clip(str(i.name), 200), summary: clip(str(i.summary), 1000), ...(detail ? { details: clip(str(i.details), 4000) } : {}), ...(Object.keys(fields).length ? { fields } : {}), ...(linked && linked.length ? { linked } : {}), confidence: str(i.confidence) || null, origin: str(i.origin) || 'manual', active: i.active !== false, sources: sourcesOf(i), updated: str(i.updated) || null };
+  const fields = fieldsOf(i), questions = questionsOf(i);
+  return { id: str(i.id), name: clip(str(i.name), 200), summary: clip(str(i.summary), 1000), ...(detail ? { details: clip(str(i.details), 4000) } : {}), ...(Object.keys(fields).length ? { fields } : {}), ...(questions.length ? { qualifying_questions: questions } : {}), ...(linked && linked.length ? { linked } : {}), confidence: str(i.confidence) || null, origin: str(i.origin) || 'manual', active: i.active !== false, sources: sourcesOf(i), updated: str(i.updated) || null };
 }
 
 /* ---------- Motions: messaging cells and whether they are still up to date ---------- */

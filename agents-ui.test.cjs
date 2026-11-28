@@ -149,3 +149,36 @@ test('agent answers lose their em dashes when they arrive, before anything is sh
   assert.ok(html.includes('Runs 12 depots, struggles with onboarding.')&&html.includes('Onboarding, pain'));
   assert.equal(h.run('AgentsUI.state.result.reasons[0].refs[0].id'),'p\u20141','ids are never rewritten');
 });
+
+test('a scored fit check shows the score, each applicable answer with its evidence, and what did not apply; the note carries the score',async()=>{
+  const body=qualifyBody();
+  Object.assign(body.result,{fit:'moderate',score:67,answered:3,applicable_questions:4,disqualified:false,instant_qualifier:false,answers:[
+    {id:'Q1',question:'Has 10+ depots?',answer:'yes',evidence:'Runs 12 depots',fit:'good',weight:'high',applicable:true,item:{layer:'personas',id:'p1',name:'VP Operations'}},
+    {id:'Q2',question:'Is a <b>charity</b>?',answer:'no',evidence:'Commercial company',fit:'bad',weight:'instant',applicable:true,item:{layer:'personas',id:'p1',name:'VP Operations'}},
+    {id:'Q3',question:'Revenue over $100M?',answer:'unknown',evidence:'',fit:'good',weight:'medium',applicable:true,item:{layer:'segments',id:'s1',name:'Mid'}},
+    {id:'Q4',question:'On another segment',answer:'no',evidence:'x',fit:'good',weight:'low',applicable:false,item:{layer:'segments',id:'s9',name:'Other'}}]});
+  const h=load({fetchImpl:async()=>okResponse(body)});h.html();
+  await h.run("AgentsUI.run('qualify_company')");
+  const html=h.html();
+  assert.ok(html.includes('Score 67 of 100')&&html.includes('3 of 4 applicable questions answered')&&html.includes('width:67%'));
+  assert.ok(html.includes('Has 10+ depots?')&&html.includes('Evidence: Runs 12 depots')&&html.includes('Disqualifier, Instant')&&html.includes('Good fit, High weight'));
+  assert.ok(!html.includes('On another segment')&&html.includes('1 question for another persona or segment did not apply'));
+  assert.ok(!html.includes('<b>charity</b>')&&html.includes('&lt;b&gt;charity&lt;/b&gt;'));
+  assert.ok(html.includes('Unknown')&&html.includes('Score = the weight of yes answers'));
+  h.click('agent-save-note');
+  assert.ok(h.run("current().prospects[0].notes").includes('Moderate fit (score 67 of 100).'));
+});
+
+test('a disqualified fit check says so, an old answer with no score still renders, and a hostile score cannot break the page',async()=>{
+  let body=qualifyBody();Object.assign(body.result,{fit:'weak',score:0,answered:2,applicable_questions:2,disqualified:true,instant_qualifier:false,answers:[]});
+  let h=load({fetchImpl:async()=>okResponse(body)});h.html();await h.run("AgentsUI.run('qualify_company')");
+  assert.ok(h.html().includes('Score 0 of 100')&&h.html().includes('settles it was answered yes'));
+  body=qualifyBody();h=load({fetchImpl:async()=>okResponse(body)});h.html();await h.run("AgentsUI.run('qualify_company')");
+  assert.ok(!h.html().includes('Score ')&&h.html().includes('Strong fit'),'an answer without a score is shown as before');
+  body=qualifyBody();Object.assign(body.result,{score:9999,answered:'x',applicable_questions:null,answers:'nope'});
+  h=load({fetchImpl:async()=>okResponse(body)});h.html();await h.run("AgentsUI.run('qualify_company')");
+  assert.ok(h.html().includes('Score 100 of 100')&&h.html().includes('0 of 0 applicable questions answered'));
+  body=qualifyBody();Object.assign(body.result,{score:'<img src=x>'});
+  h=load({fetchImpl:async()=>okResponse(body)});h.html();await h.run("AgentsUI.run('qualify_company')");
+  assert.ok(!h.html().includes('<img src=x>')&&!h.html().includes('Score '));
+});

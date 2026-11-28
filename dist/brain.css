@@ -5,3 +5,5 @@
 
 /* The brain layers page has 16 tabs, so they wrap instead of scrolling out of sight. */
 .tabs{flex-wrap:wrap;overflow-x:visible}.tabs button.alert{border-color:#e0b25f}
+.q-editor{border:0;padding:0;margin:18px 0 0}.q-editor legend{padding:0;font-weight:600;font-size:13px}.q-row{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr) minmax(0,1fr) auto;gap:8px;margin:12px 0;padding-bottom:12px;border-bottom:1px solid var(--line,#e3e3e8);align-items:center}.q-row input[name$=":text"]{grid-column:1/-1}@media(max-width:700px){.q-row{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.q-row input,.q-row button{grid-column:1/-1}}
+.fit-score{margin:12px 0}.guidance-group summary{cursor:pointer}.guidance-group textarea{margin-bottom:6px}

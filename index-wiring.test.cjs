@@ -16,7 +16,7 @@ test('every local script and stylesheet exists and carries a ?v= cache tag',()=>
 });
 
 test('every script the app needs is loaded, exactly once',()=>{
-  for(const name of ['auth-config.js','app.js','entities.js','layers.js','suggestions.js','agents.js','motions.js','transcripts.js','export.js','prospect-import.js','research.js','cloud-sync.js','cloud-account.js','connections.js']){
+  for(const name of ['auth-config.js','app.js','entities.js','layers.js','suggestions.js','agents.js','motions.js','transcripts.js','export.js','guidance.js','prospect-import.js','research.js','cloud-sync.js','cloud-account.js','connections.js']){
     assert.equal(scripts.filter(s=>file(s)===name).length,1,name+' must be loaded exactly once by dist/index.html');
   }
   assert.ok(scripts.some(s=>file(s).startsWith('vendor/supabase')),'the Supabase SDK must be loaded');
