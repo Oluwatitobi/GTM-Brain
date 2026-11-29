@@ -1,0 +1,4 @@
+interface:
+  display_name: "Killer Cold Emails"
+  short_description: "Write credible cold emails with useful, easy next steps"
+  default_prompt: "Use $killer-cold-emails to write a cold email using my value-equation playbook."
