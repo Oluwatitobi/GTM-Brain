@@ -4,7 +4,7 @@ import {DatabaseSync} from 'node:sqlite';
 import {readFileSync} from 'node:fs';
 import {CloudGraph} from '../cloudflare/graph.mjs';
 import {ensureJobs,tick,websiteOf,sameSite,robotAllows} from '../cloudflare/research.mjs';
-import {cleanFacts,coverage} from '../cloudflare/enrichment.mjs';
+import {cleanFacts,coverage,parseFactsJson} from '../cloudflare/enrichment.mjs';
 function setup(t){const sqlite=new DatabaseSync(':memory:');for(const f of ['schema.sql','research-schema.sql'])sqlite.exec(readFileSync(new URL('../cloudflare/'+f,import.meta.url),'utf8'));t.after(()=>sqlite.close());const statement=(sql,args=[])=>({bind(...values){return statement(sql,values);},async first(){return sqlite.prepare(sql).get(...args)||null;},async all(){return {results:sqlite.prepare(sql).all(...args)};},async run(){sqlite.prepare(sql).run(...args);}});const db={prepare:sql=>statement(sql),async batch(list){sqlite.exec('BEGIN');try{const rows=[];for(const s of list)rows.push(await s.all());sqlite.exec('COMMIT');return rows;}catch(e){sqlite.exec('ROLLBACK');throw e;}}};return {db,sqlite};}
 const row=owner=>({user_id:owner,revision:1,payload:{accountOwnerId:owner,workspaceId:'w',companies:[{id:'c',name:'Acme',website:'https://acme.com'}]}});
 test('domain discovery and crawling reject private hosts, credentials and cross-site redirects',()=>{
@@ -32,4 +32,9 @@ test('blocked public sources show gaps and are retried; deleted companies are no
 });
 test('AI claims require exact evidence, rather than invented facts or name-only identity guesses',()=>{
   const result=cleanFacts({facts:[{kind:'person',name:'Jane Doe',quote:'Jane Doe is CEO of Acme.',email:'private@example.com'},{kind:'person',name:'Other Person',quote:'Jane Doe is CEO of Acme.'},{kind:'unknown',name:'Acme',quote:'Jane Doe is CEO of Acme.'}]},'Jane Doe is CEO of Acme.');assert.equal(result.length,1);assert.equal(result[0].email,'');
+});
+test('facts JSON parsing accepts fenced or repeated model objects without treating trailing prose as JSON',()=>{
+  assert.deepEqual(parseFactsJson('```json\n{"facts":[]}\n```\n{"other":"extra"}'),{facts:[]});
+  assert.equal(parseFactsJson('Explanation {"other":"skip"} then {"facts":[{"quote":"Contains { braces } and \\"quotes\\""}]}').facts.length,1);
+  assert.throws(()=>parseFactsJson('{"facts":['),/no complete/);
 });
