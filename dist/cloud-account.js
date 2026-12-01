@@ -33,6 +33,7 @@
     view = 'overview'; filter = ''; statusFilter = 'All statuses'; editDraft = null; render();
   }
   function lock(yes) {
+    if (yes) window.dispatchEvent(new Event('gtm-account-locked'));
     document.body.classList.toggle('auth-locked', yes);
     document.querySelector('main').inert = yes;
     document.querySelector('aside').inert = yes;
@@ -57,7 +58,7 @@
   function syncEvent(source, event, detail) {
     if (source !== engine || !user) return;
     if (event === 'saving') status('Saving…');
-    else if (event === 'saved') { writeCache(source.pending || db, !!source.pending); status(source.pending ? 'Saving changes…' : 'All changes saved'); }
+    else if (event === 'saved') { writeCache(source.pending || db, !!source.pending); status(source.pending ? 'Saving changes…' : 'All changes saved'); window.dispatchEvent(new Event('gtm-workspace-saved')); }
     else if (event === 'conflict') {
       mode = 'conflict'; message = 'Another device has newer changes. Export your work before loading the cloud version.';
       writeCache(db, true); status('Sync paused — open Account');
@@ -131,6 +132,7 @@
         status('Choose how to start — open Account');
       }
       lock(false);
+      if (mode === 'ready') window.dispatchEvent(new Event('gtm-workspace-ready'));
       if (mode === 'migration' || mode === 'conflict') showAccount();
     } catch (error) {
       if (ticket !== epoch) return;
