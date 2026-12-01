@@ -2,7 +2,7 @@ import {CloudGraph} from './graph.mjs';
 import {normalizeDomain} from '../../supabase/functions/research-company/lib.ts';
 import {analyze,coverage} from './enrichment.mjs';
 const now=()=>new Date().toISOString();
-const WEEK=7*86400000,MAX_PAGES=12;
+const ON_DEMAND='9999-12-31T23:59:59.999Z',MAX_PAGES=12;
 const query=(db,sql,...args)=>db.prepare(sql).bind(...args);
 const hash=async s=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s)))).map(b=>b.toString(16).padStart(2,'0')).join('');
 export function websiteOf(c){
@@ -83,11 +83,20 @@ export async function runJob(db,job,{fetcher=fetch,extract=extractHtml,ai}={}){
     const done=pages>=MAX_PAGES||!queue.length,status=done?(pages?'complete':'blocked'):'queued';
     if(status==='blocked'&&!error)error='No permitted readable company pages found';
     if(done&&pages){try{const newsUrl='https://news.google.com/rss/search?'+new URLSearchParams({q:job.name+' '+new URL(job.website).hostname,hl:'en-US',gl:'US',ceid:'US:en'});const response=await fetcher(newsUrl,{redirect:'error',signal:AbortSignal.timeout(5000)});if(response.ok){const body=parseNews(await bounded(response));if(body.length>80){const content={title:'Public news references',body,category:'news'},documentId=await storePage(db,job,{url:newsUrl},content);try{await analyze(db,job,documentId,newsUrl,content,ai);}catch(e){error=String(e.message).slice(0,200);}}}}catch{if(!error)error='Third-party news feed could not be read; company pages remain stored';}}
-    await query(db,`UPDATE research_jobs SET status=?,queue=?,visited=?,pages=?,error=?,next_due=?,lease_until=NULL,updated_at=? WHERE tenant=? AND company_id=? AND website=?`,status,JSON.stringify(queue),JSON.stringify(visited.slice(0,100)),pages,error,new Date(Date.now()+(done?(error.includes('AI enrichment')?86400000:WEEK):0)).toISOString(),now(),job.tenant,job.company_id,job.website).run();
+    await query(db,`UPDATE research_jobs SET status=?,queue=?,visited=?,pages=?,error=?,next_due=?,lease_until=NULL,updated_at=? WHERE tenant=? AND company_id=? AND website=?`,status,JSON.stringify(queue),JSON.stringify(visited.slice(0,100)),pages,error,done?(error.includes('AI enrichment')?new Date(Date.now()+86400000).toISOString():ON_DEMAND):now(),now(),job.tenant,job.company_id,job.website).run();
   }catch(e){await query(db,`UPDATE research_jobs SET status='error',error=?,next_due=?,lease_until=NULL,updated_at=? WHERE tenant=? AND company_id=?`,String(e.message).slice(0,200),new Date(Date.now()+86400000).toISOString(),now(),job.tenant,job.company_id).run();}
 }
 export async function tick(db,tenant=null,options={}){
   const jobs=(await query(db,`SELECT * FROM research_jobs WHERE next_due<=? AND (lease_until IS NULL OR lease_until<?) ${tenant?'AND tenant=?':''} ${options.companyId?'AND company_id=?':''} ORDER BY next_due LIMIT ${options.limit===1?1:2}`,now(),now(),...(tenant?[tenant]:[]),...(options.companyId?[options.companyId]:[])).all()).results;
   for(const job of jobs)await runJob(db,job,options);
 }
-export async function researchStatus(db,tenant){return (await query(db,'SELECT company_id,website,status,pages,error,next_due,updated_at FROM research_jobs WHERE tenant=?',tenant).all()).results;}
+export async function requestResearch(db,tenant,companyId){
+  const job=await query(db,'SELECT * FROM research_jobs WHERE tenant=? AND company_id=?',tenant,companyId).first();
+  if(!job)throw Error('Add a valid public company website before starting research.');
+  const time=now();
+  if(job.lease_until&&job.lease_until>time)return {status:'running',message:'Research is already in progress.'};
+  if(job.status==='queued')return {status:'queued',message:'Research is starting now.'};
+  const updated=await query(db,`UPDATE research_jobs SET status='queued',queue='[]',visited='[]',pages=0,error='',next_due=?,lease_until=NULL,updated_at=? WHERE tenant=? AND company_id=? AND status=? AND updated_at=? AND (lease_until IS NULL OR lease_until<?) RETURNING company_id`,time,time,tenant,companyId,job.status,job.updated_at,time).first();
+  return updated?{status:'queued',message:'Fresh research is starting now.'}:{status:'running',message:'Research is already in progress.'};
+}
+export async function researchStatus(db,tenant){return (await query(db,'SELECT company_id,website,status,pages,error,next_due,updated_at FROM research_jobs WHERE tenant=?',tenant).all()).results.map(job=>({...job,refresh_policy:'on_demand',next_due:job.next_due===ON_DEMAND?null:job.next_due}));}

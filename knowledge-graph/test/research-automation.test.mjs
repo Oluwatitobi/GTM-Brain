@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
 import {readFileSync} from 'node:fs';
 import {CloudGraph} from '../cloudflare/graph.mjs';
-import {ensureJobs,tick,websiteOf,sameSite,robotAllows} from '../cloudflare/research.mjs';
+import {ensureJobs,tick,websiteOf,sameSite,robotAllows,requestResearch,researchStatus} from '../cloudflare/research.mjs';
 import {cleanFacts,coverage,parseFactsJson} from '../cloudflare/enrichment.mjs';
 function setup(t){const sqlite=new DatabaseSync(':memory:');for(const f of ['schema.sql','research-schema.sql'])sqlite.exec(readFileSync(new URL('../cloudflare/'+f,import.meta.url),'utf8'));t.after(()=>sqlite.close());const statement=(sql,args=[])=>({bind(...values){return statement(sql,values);},async first(){return sqlite.prepare(sql).get(...args)||null;},async all(){return {results:sqlite.prepare(sql).all(...args)};},async run(){sqlite.prepare(sql).run(...args);}});const db={prepare:sql=>statement(sql),async batch(list){sqlite.exec('BEGIN');try{const rows=[];for(const s of list)rows.push(await s.all());sqlite.exec('COMMIT');return rows;}catch(e){sqlite.exec('ROLLBACK');throw e;}}};return {db,sqlite};}
 const row=owner=>({user_id:owner,revision:1,payload:{accountOwnerId:owner,workspaceId:'w',companies:[{id:'c',name:'Acme',website:'https://acme.com'}]}});
@@ -37,4 +37,14 @@ test('facts JSON parsing accepts fenced or repeated model objects without treati
   assert.deepEqual(parseFactsJson('```json\n{"facts":[]}\n```\n{"other":"extra"}'),{facts:[]});
   assert.equal(parseFactsJson('Explanation {"other":"skip"} then {"facts":[{"quote":"Contains { braces } and \\"quotes\\""}]}').facts.length,1);
   assert.throws(()=>parseFactsJson('{"facts":['),/no complete/);
+});
+test('on-demand research starts a fresh cycle, preserves history, and never resets an active job',async t=>{
+  const {db,sqlite}=setup(t),g=new CloudGraph(db,'alice:w',1);await g.sync(row('alice'));await ensureJobs(db,'alice:w',row('alice').payload.companies);
+  sqlite.exec("UPDATE research_jobs SET status='complete',pages=12,visited='[\"https://acme.com\"]',next_due='9999-12-31T23:59:59.999Z'");
+  assert.equal((await researchStatus(db,'alice:w'))[0].next_due,null);
+  const before=(await g.stats()).documents;assert.equal((await requestResearch(db,'alice:w','c')).status,'queued');
+  const job=sqlite.prepare('SELECT * FROM research_jobs').get();assert.equal(job.pages,0);assert.equal(job.visited,'[]');assert.ok(job.next_due<new Date(Date.now()+1000).toISOString());assert.equal((await g.stats()).documents,before);
+  sqlite.prepare("UPDATE research_jobs SET status='running',pages=2,lease_until=?").run(new Date(Date.now()+60000).toISOString());
+  assert.equal((await requestResearch(db,'alice:w','c')).status,'running');assert.equal(sqlite.prepare('SELECT pages FROM research_jobs').get().pages,2);
+  await assert.rejects(requestResearch(db,'bob:w','c'),/website/);
 });

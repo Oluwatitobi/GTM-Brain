@@ -1,5 +1,5 @@
 import {CloudGraph} from './graph.mjs';
-import {ensureJobs,tick,researchStatus} from './research.mjs';
+import {ensureJobs,tick,researchStatus,requestResearch} from './research.mjs';
 import {coverage} from './enrichment.mjs';
 const json=(data,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
 function allowedOrigin(request,env){const origin=request.headers.get('Origin');return !origin||origin===new URL(request.url).origin||String(env.KG_ALLOWED_ORIGINS||'').split(',').map(s=>s.trim()).includes(origin);}
@@ -27,6 +27,11 @@ export async function handle(request,env,fetcher=fetch,ctx){
   const graph=new CloudGraph(env.DB,user.id+':'+p.workspaceId,Number(row.revision));await graph.sync(row);
   if(ctx)await ensureJobs(env.DB,graph.tenant,p.companies);
   const route=url.pathname.slice('/knowledge-api'.length),company=url.searchParams.get('company');
+  if(request.method==='POST'&&route==='/research-now'){
+    await graph.company(company);const result=await requestResearch(env.DB,graph.tenant,company);
+    if(ctx)ctx.waitUntil(tick(env.DB,graph.tenant,{ai:env.AI,limit:1,companyId:company}));
+    return json(result,202);
+  }
   if(ctx&&['/sync','/research-status'].includes(route))ctx.waitUntil(tick(env.DB,graph.tenant,{ai:env.AI,limit:1,companyId:company||p.selected}));
   if(request.method==='GET'&&route==='/research-status')return json({jobs:await researchStatus(env.DB,graph.tenant),coverage:company?await coverage(env.DB,graph.tenant,company):null});
   if(request.method==='GET'&&route==='/brief')return json({...await graph.context(company,'pricing product customer funding hiring buyer competition'),coverage:await coverage(env.DB,graph.tenant,company)});
