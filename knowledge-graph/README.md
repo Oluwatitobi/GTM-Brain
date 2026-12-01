@@ -2,7 +2,7 @@
 
 Persistent SQLite companion to the browser/Supabase app. Requires Node 24+. Install dependencies in this directory with `npm ci`, then run `npm test`. The original app deploys independently.
 
-**Free hosted option:** [Cloudflare Workers + D1](cloudflare/README.md) adapts the backend to persistent managed SQLite without a paid disk. The Node/Docker hosting instructions below are an alternative. Neither hosting option has been deployed by the implementation itself.
+**Free hosted deployment:** [Cloudflare Workers + D1](cloudflare/README.md) runs at https://iconic-gtm-brain.iconic-gtm-cloudflare.workers.dev with persistent managed SQLite. The Node/Docker hosting instructions below are an alternative; the Node service has not been deployed.
 
 ## Shared app mode: every signed-in account
 

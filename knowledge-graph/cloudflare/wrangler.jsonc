@@ -8,5 +8,5 @@
     "KG_SUPABASE_URL": "https://ojegmdlcydpbkjvvsdqj.supabase.co",
     "KG_SUPABASE_KEY": "sb_publishable_Wgk7844X_isDFf-WDkdDtQ_-xkdOdMc"
   },
-  "d1_databases": [{"binding": "DB", "database_name": "iconic-gtm-research", "database_id": "REPLACE_WITH_YOUR_D1_DATABASE_ID"}]
+  "d1_databases": [{"binding": "DB", "database_name": "iconic-gtm-research", "database_id": "be1c6286-f901-4463-8d22-d55dea8ab7fe"}]
 }

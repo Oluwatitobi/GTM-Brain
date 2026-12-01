@@ -2,6 +2,10 @@
 
 This is the preferred hosted deployment for the no-subscription requirement. D1 is persistent SQLite; Workers serves the existing app and account-authenticated research API from the same origin. Keep the Cloudflare account on Workers Free. No paid plan or Render service is required or provisioned by these files.
 
+## Current deployment
+
+Published on 2026-12-01 at https://iconic-gtm-brain.iconic-gtm-cloudflare.workers.dev using D1 `iconic-gtm-research` in WEUR. The owner's verified seven-company workspace was seeded into only that account/workspace's records. No other account receives that research. Public HTTPS checks passed: app and parser assets return 200, anonymous/invalid research sessions return 401, foreign origins return 403, and private database paths return 404. The owner reports adding the new Supabase redirect URL. Production signed-in browser behavior and a real second-account login still need verification.
+
 ## Current free limits
 
 As checked on 2026-12-01: Workers Free has 100,000 requests/day and 10 ms CPU per invocation. D1 Free includes 5 million rows read/day, 100,000 written/day, 5 GB total storage across up to 10 databases, and a 500 MB cap per database. This app uses one shared database with account/workspace scoping on every private query. Free-tier exhaustion can interrupt requests; this is not unlimited free hosting.
@@ -19,7 +23,7 @@ Official limits: https://developers.cloudflare.com/d1/platform/pricing/ and http
 7. Add the resulting workers.dev URL (or custom domain) to Supabase's authorized Site/redirect URLs, following the existing SUPABASE-SETUP.md. Use the same existing Supabase project and publishable key. No service-role key is used.
 8. Sign in. Your own verified workspace initializes automatically. Create a second/new account and check that research does not cross accounts. Upload a searchable PDF, retrieve it and restart/redeploy to confirm persistence.
 
-The local seven-company export does not need to be uploaded: each user imports their own current Supabase workspace on first use. Old unowned cloud rows remain excluded.
+Each user imports their own current Supabase workspace on first use. For an optional initial seed, `export-sql.mjs workspace.json OWNER_UUID private-output.sql` produces escaped, chunked SQL for a verified account; never commit the private SQL. The current owner's seven-company seed has already been applied. Old unowned cloud rows remain excluded.
 
 ## Document and RAG behavior
 
@@ -33,4 +37,4 @@ Original upload parts are retained in `uploads` and linked through `documents.up
 
 ## Validation status
 
-Automated tests run graph/import/search SQL against real SQLite through a D1-shaped adapter, including two-account isolation, current/history selection, uploaded originals, monotonic revisions and Worker auth routing. Wrangler's dry-run validates bundling/configuration. These are not a claim of live Cloudflare deployment, real D1 quota performance, real browser file parsing, or a completed two-account production sign-in test. Those checks require Cloudflare authorization and the deployed origin.
+Automated tests run graph/import/search SQL against real SQLite through a D1-shaped adapter, including two-account isolation, current/history selection, uploaded originals, monotonic revisions and Worker auth routing. Wrangler dry-run, local D1 schema execution, live deployment, live seed import, live full-text query and unauthenticated HTTPS checks passed. Real browser document parsing, sustained free-tier CPU performance and a real two-account production sign-in test remain to be verified.
