@@ -1,11 +1,12 @@
 {
-    "name":  "iconic-gtm-context",
-    "private":  true,
-    "scripts":  {
-                    "test":  "node --test cloud-sync.test.cjs auth.dom.test.cjs layers.test.cjs research.test.mjs research-ui.test.cjs mcp.test.mjs connections.test.cjs index-wiring.test.cjs entities.test.cjs suggestions-ui.test.cjs agents.test.mjs agents-ui.test.cjs motions.test.mjs transcripts-ui.test.cjs export.test.cjs prospect-import.test.cjs questions.test.cjs guidance.test.cjs",
-                    "test:browser": "node --test auth.browser.cjs"
-                },
-    "devDependencies":  {
-                            "jsdom":  "^31.0.0"
-                        }
+  "name": "iconic-gtm-context",
+  "private": true,
+  "scripts": {
+    "test": "node --test cloud-sync.test.cjs auth.dom.test.cjs layers.test.cjs research.test.mjs research-ui.test.cjs mcp.test.mjs connections.test.cjs index-wiring.test.cjs entities.test.cjs suggestions-ui.test.cjs agents.test.mjs agents-ui.test.cjs motions.test.mjs transcripts-ui.test.cjs export.test.cjs prospect-import.test.cjs questions.test.cjs guidance.test.cjs knowledge-graph-ui.test.cjs",
+    "test:browser": "node --test auth.browser.cjs",
+    "test:knowledge": "node --test knowledge-graph/test/*.test.mjs knowledge-graph-ui.test.cjs"
+  },
+  "devDependencies": {
+    "jsdom": "^31.0.0"
+  }
 }

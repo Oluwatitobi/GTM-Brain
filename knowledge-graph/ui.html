@@ -1,0 +1,9 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Iconic research library</title><link rel="stylesheet" href="/ui.css"></head><body><main>
+<p class="eyebrow">ICONIC / GTM BRAIN</p><h1>Research library</h1><p>Company evidence, connected and searchable.</p>
+<section><label>Local service token <input id="token" type="password" autocomplete="off"></label><button id="connect">Connect</button><p id="status" role="status"></p></section>
+<section><label>Company <select id="company"></select></label><p id="stats"></p></section>
+<section><h2>Find evidence</h2><form id="search"><label>Research question <input id="query" required placeholder="What do we know about pricing and competitors?"></label><button>Retrieve evidence</button><button id="graph" type="button">View connections</button></form><div id="results"></div></section>
+<section><h2>Add documents</h2><p>PDF, DOCX, PPTX, XLSX, OpenDocument, RTF, HTML, EPUB, text, Markdown, CSV and JSON. Up to 25 MB each. Scans need OCR first.</p><input id="files" type="file" multiple><button id="upload">Store documents</button></section>
+<section><h2>Record a finding</h2><form id="finding"><label>Title <input name="title" required></label><label>Source URL or reference <input name="source"></label><label>Finding <textarea name="body" required rows="5"></textarea></label><label>Confidence <select name="confidence"><option>unknown</option><option>low</option><option>medium</option><option>high</option></select></label><button>Save finding</button></form></section>
+<section><h2>Update from GTM Brain</h2><p>Import an exported backup for the same account and workspace. Existing evidence is retained as history.</p><input id="workspace" type="file" accept=".json"><button id="import">Import workspace</button></section>
+</main><script src="/ui.js"></script></body></html>

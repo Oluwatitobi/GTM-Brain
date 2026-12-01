@@ -1,0 +1,1 @@
+{"name":"iconic-gtm-cloudflare","private":true,"type":"module","scripts":{"build":"node build.mjs","dev":"wrangler dev","deploy":"node build.mjs && wrangler deploy","test:config":"wrangler deploy --dry-run"},"devDependencies":{"wrangler":"4.170.0"}}

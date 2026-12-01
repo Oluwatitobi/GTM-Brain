@@ -10,5 +10,13 @@ credentials/
 secrets/
 private/
 private-data/
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+dist/vendor/officeparser.browser.mjs
+dist/vendor/pdf.worker.min.mjs
+dist/vendor/officeparser-LICENSE.txt
+dist/vendor/pdfjs-LICENSE.txt
+.wrangler/
 gtm-brain-backup-*.json
 gtm-brain-unsynced-backup.json
