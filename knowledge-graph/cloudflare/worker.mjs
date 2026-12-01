@@ -1,6 +1,7 @@
 import {CloudGraph} from './graph.mjs';
 import {ensureJobs,tick,researchStatus,requestResearch} from './research.mjs';
 import {coverage} from './enrichment.mjs';
+import {projectLayers} from './layer-projection.mjs';
 const json=(data,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
 function allowedOrigin(request,env){const origin=request.headers.get('Origin');return !origin||origin===new URL(request.url).origin||String(env.KG_ALLOWED_ORIGINS||'').split(',').map(s=>s.trim()).includes(origin);}
 export function withCors(response,request,env){const origin=request.headers.get('Origin');if(!origin||!allowedOrigin(request,env))return response;const headers=new Headers(response.headers);headers.set('Access-Control-Allow-Origin',origin);headers.set('Vary','Origin');headers.set('Access-Control-Allow-Headers','Authorization, Content-Type');headers.set('Access-Control-Allow-Methods','GET, POST, PUT, OPTIONS');return new Response(response.body,{status:response.status,headers});}
@@ -27,6 +28,11 @@ export async function handle(request,env,fetcher=fetch,ctx){
   const graph=new CloudGraph(env.DB,user.id+':'+p.workspaceId,Number(row.revision));await graph.sync(row);
   if(ctx)await ensureJobs(env.DB,graph.tenant,p.companies);
   const route=url.pathname.slice('/knowledge-api'.length),company=url.searchParams.get('company');
+  if(request.method==='GET'&&route==='/layer-updates'){
+    await graph.company(company);
+    const claims=await graph.all(`SELECT c.*,a.fetched_at AS last_checked_at,n.kind,n.label FROM claims c JOIN auto_sources a ON a.tenant=c.tenant AND a.document_id=c.document_id JOIN nodes n ON n.tenant=c.tenant AND n.id=c.node_id AND n.revision=0 WHERE c.tenant=? AND c.company_id=? ORDER BY c.observed_at DESC LIMIT 501`,graph.tenant,company);
+    return json({accountOwnerId:user.id,workspaceId:p.workspaceId,companyId:company,complete:claims.length<=500,entries:projectLayers(claims.slice(0,500))});
+  }
   if(request.method==='POST'&&route==='/research-now'){
     await graph.company(company);const result=await requestResearch(env.DB,graph.tenant,company);
     if(ctx)ctx.waitUntil(tick(env.DB,graph.tenant,{ai:env.AI,limit:1,companyId:company}));

@@ -3,11 +3,13 @@
   const dialog=document.createElement('dialog');dialog.id='researchLibraryDialog';document.body.append(dialog);
   const button=document.createElement('button');button.id='researchLibrary';button.textContent='Research graph';
   (document.getElementById('connectTools')||document.getElementById('cloudAccount')).after(button);
-  let generation=0,timer,statusTimer,requestController=null,browserExtraction=false;
+  let generation=0,timer,statusTimer,layerTimer,layerBusy=false,requestController=null,browserExtraction=false;
   const serviceOrigin='https://iconic-gtm-brain.iconic-gtm-cloudflare.workers.dev';
   const base=()=>globalThis.GTM_KNOWLEDGE_CONFIG?.url||(location.origin==='https://iconic-gtm-context.ovalwhale8.chatgpt.site'?serviceOrigin+'/knowledge-api':'/knowledge-api');
   function clear(){generation++;clearTimeout(timer);clearInterval(statusTimer);requestController?.abort();requestController=null;if(dialog.open)dialog.close();dialog.replaceChildren();}
   window.addEventListener('gtm-account-locked',clear);window.addEventListener('pagehide',clear);
+  const stopLayerSync=()=>{clearInterval(layerTimer);layerTimer=null;};
+  window.addEventListener('gtm-account-locked',stopLayerSync);window.addEventListener('pagehide',stopLayerSync);
   async function api(route,options={}) {
     const ref=db,ticket=generation,token=await globalThis.GTM_ACCOUNT?.accessToken();
     if(!token||ref!==db||ticket!==generation)throw Error('Sign in to open your research graph.');
@@ -48,7 +50,14 @@
     if(b.hasAttribute('data-kg-brief'))run(async()=>{const data=await api('/brief'+scope(id)),pre=document.createElement('pre');pre.className='connect-pre';pre.textContent=['SOURCE-SUPPORTED FINDINGS',...(data.claims||[]).map(c=>`${c.relation}: ${c.quote}\nSource: ${c.source}\nChecked: ${c.observed_at}`),'\nRESEARCH GAPS',(data.coverage?.gaps||[]).join(', '),'\nEVIDENCE',...data.passages.map(p=>p.citation+' '+p.body)].join('\n\n');dialog.querySelector('[data-kg-results]').replaceChildren(pre);});
     if(b.hasAttribute('data-kg-research-now'))run(async()=>{b.disabled=true;try{const result=await api('/research-now'+scope(id),{method:'POST'});message(result.message);await refreshResearch();}finally{b.disabled=false;}});
   });
-  function scheduleSync(){clearTimeout(timer);timer=setTimeout(()=>api('/sync',{method:'POST'}).catch(()=>{}),1200);}
+  function scheduleSync(){clearTimeout(timer);timer=setTimeout(()=>api('/sync',{method:'POST'}).then(()=>syncLayers()).catch(()=>{}),1200);}
+  async function syncLayers(companyId){
+    if(layerBusy||!globalThis.GTMGraphLayers||document.querySelector('#modal')?.open||document.visibilityState==='hidden')return;
+    const id=companyId||current().id;layerBusy=true;
+    try{const data=await api('/layer-updates'+scope(id));const result=globalThis.GTMGraphLayers.apply(db,data,{layerKeys:LAYER_KEYS,engine:globalThis.Entities,uid});
+      if(result.changed){const c=db.companies.find(c=>c.id===id);c.activity.unshift({date:new Date().toISOString(),text:`Research graph updated Brain layers: ${result.created} new, ${result.updated} updated, ${result.retired} inactive.`});persist();if(current().id===id){const count=document.getElementById('layerCount');if(count)count.textContent=layerTotal(current());if(view==='layers')render();}message('Brain layers updated from the research graph.');}
+    }finally{layerBusy=false;}
+  }
   async function browserUpload(file,companyId,guard){
     if(file.size>25*1024*1024)throw Error('File exceeds 25 MB.');
     const format=file.name.split('.').pop().toLowerCase();let body;
@@ -66,9 +75,13 @@
     guard();await api('/documents'+scope(companyId),{method:'POST',body:JSON.stringify({uploadId,partCount:part,title:file.name,source:file.name,format,body})});
   }
   window.addEventListener('gtm-workspace-ready',scheduleSync);window.addEventListener('gtm-workspace-saved',scheduleSync);
+  function startLayerSync(){stopLayerSync();layerTimer=setInterval(()=>syncLayers().catch(()=>{}),30000);}
+  window.addEventListener('gtm-workspace-ready',startLayerSync);
+  setTimeout(async()=>{try{if(await globalThis.GTM_ACCOUNT?.accessToken()){scheduleSync();startLayerSync();}}catch{}},0);
   async function refreshResearch(){
     const id=dialog.querySelector('[data-kg-company]')?.value;if(!id||!dialog.open)return;
     const data=await api('/research-status'+scope(id));if(dialog.querySelector('[data-kg-company]')?.value!==id)return;
+    await syncLayers(id);
     const job=data.jobs.find(j=>j.company_id===id),target=dialog.querySelector('[data-kg-progress]');if(!target)return;
     const labels={queued:'Queued for automatic research',running:'Researching public sources',complete:'Research updated',blocked:'Public source access is blocked',error:'Research will retry'};
     target.textContent=job?`${labels[job.status]||job.status} · ${job.pages} pages read. ${job.error||''}\nRe-research whenever you need using Research now. No weekly waiting period.\nGaps: ${(data.coverage?.gaps||[]).join(', ')||'none detected'}.`:'Add the company’s public website once; research will then start automatically.';

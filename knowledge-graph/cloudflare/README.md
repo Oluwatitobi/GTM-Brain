@@ -6,7 +6,15 @@ This is the preferred hosted deployment for the no-subscription requirement. D1 
 
 Published on 2026-12-01 at https://iconic-gtm-brain.iconic-gtm-cloudflare.workers.dev using D1 `iconic-gtm-research` in WEUR. The owner's verified seven-company workspace was seeded into only that account/workspace's records. No other account receives that research. Public HTTPS checks passed: app and parser assets return 200, anonymous/invalid research sessions return 401, foreign origins return 403, and private database paths return 404. The owner reports adding the new Supabase redirect URL. Production signed-in browser behavior and a real second-account login still need verification.
 
-The owner confirmed that the signed-in panel loads all seven companies. Automatic public research is now implemented: the selected company starts a bounded research step on startup/status requests, and a 15-minute scheduled worker drains the remaining jobs without an open browser. Each company refreshes weekly. Initial live validation crawled two Helicode pages and saved three source-supported AI claims; this is not a claim that all companies have finished researching.
+The owner confirmed that the signed-in panel loads all seven companies. Automatic public research is implemented: the selected company starts a bounded research step on startup/status requests, and a 15-minute scheduled worker drains unfinished jobs without an open browser. Completed companies refresh on demand through Research now. Initial live validation crawled two Helicode pages and saved three source-supported AI claims; this is not a claim that all companies have finished researching.
+
+## Brain layers synchronization
+
+`GET /knowledge-api/layer-updates?company=ID` projects current, sourced claims into compatible legacy Brain layers and returns the verified account/workspace identity. The signed-in app imports these automatically on startup, after graph updates and approximately every 30 seconds while visible. Reopening the app catches up with research completed while it was closed. Writes use the existing account's cloud-save engine and optimistic revision checks; the research Worker does not store user refresh tokens or write through an administrator key.
+
+Products map to Offerings, competitors to Competitors, sourced pain points/use cases to Use cases, reported customers to Reference customers (or Proof in the older interface), and explicitly labelled observed company signals to Triggers. Supported role/segment/proof/objection/alternative claims map only to their corresponding layer. Staff identities, internal technologies and parent organizations stay in the graph rather than being misrepresented as buyer personas, products or competitors.
+
+Imports match stable graph IDs and exact normalized names. They update graph-generated fields while preserving manual edits, links, qualifying questions, inactivity and user deletions. Citations and revision history remain available. If current sources stop supporting an untouched graph-managed entry, it is marked inactive rather than deleted. Incomplete result sets never retire entries. The graph remains the research source; the older Brain layers screen becomes an automatically updated projection.
 
 ## Autonomous research and graph enrichment
 
