@@ -4,13 +4,14 @@
   const button=document.createElement('button');button.id='researchLibrary';button.textContent='Research graph';
   (document.getElementById('connectTools')||document.getElementById('cloudAccount')).after(button);
   let generation=0,timer,statusTimer,requestController=null,browserExtraction=false;
-  const base=()=>globalThis.GTM_KNOWLEDGE_CONFIG?.url||'/knowledge-api';
+  const serviceOrigin='https://iconic-gtm-brain.iconic-gtm-cloudflare.workers.dev';
+  const base=()=>globalThis.GTM_KNOWLEDGE_CONFIG?.url||(location.origin==='https://iconic-gtm-context.ovalwhale8.chatgpt.site'?serviceOrigin+'/knowledge-api':'/knowledge-api');
   function clear(){generation++;clearTimeout(timer);clearInterval(statusTimer);requestController?.abort();requestController=null;if(dialog.open)dialog.close();dialog.replaceChildren();}
   window.addEventListener('gtm-account-locked',clear);window.addEventListener('pagehide',clear);
   async function api(route,options={}) {
     const ref=db,ticket=generation,token=await globalThis.GTM_ACCOUNT?.accessToken();
     if(!token||ref!==db||ticket!==generation)throw Error('Sign in to open your research graph.');
-    const url=new URL(base(),location.href);if(url.origin!==location.origin)throw Error('Research service must be configured on the same origin.');
+    const url=new URL(base(),location.href);if(url.origin!==location.origin&&url.origin!==serviceOrigin)throw Error('Research service must use the approved backend.');
     const controller=new AbortController();requestController=controller;
     const response=await fetch(url.href.replace(/\/$/,'')+route,{...options,headers:{Authorization:'Bearer '+token,...options.headers},signal:controller.signal});
     const content=response.headers.get('content-type')||'';

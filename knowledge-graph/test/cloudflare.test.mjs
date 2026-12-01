@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
 import {readFileSync} from 'node:fs';
 import {CloudGraph} from '../cloudflare/graph.mjs';
-import {handle} from '../cloudflare/worker.mjs';
+import {handle,withCors} from '../cloudflare/worker.mjs';
 function d1(t){const db=new DatabaseSync(':memory:');db.exec(readFileSync(new URL('../cloudflare/schema.sql',import.meta.url),'utf8'));db.exec(readFileSync(new URL('../cloudflare/research-schema.sql',import.meta.url),'utf8'));t.after(()=>db.close());const bound=(sql,args=[])=>({bind(...values){return bound(sql,values.map(v=>v instanceof ArrayBuffer?new Uint8Array(v):v));},async first(){return db.prepare(sql).get(...args)||null;},async all(){return {results:db.prepare(sql).all(...args)};},async run(){db.prepare(sql).run(...args);return {success:true};}});return {prepare:sql=>bound(sql),async batch(statements){db.exec('BEGIN');try{const rows=[];for(const s of statements)rows.push(await s.all());db.exec('COMMIT');return rows;}catch(e){db.exec('ROLLBACK');throw e;}}};}
 const row=(owner,revision=1)=>({user_id:owner,revision,payload:{accountOwnerId:owner,workspaceId:'w',companies:[{id:'same-id',name:owner,layers:{offerings:[{id:'p',name:owner+' payroll',summary:'Stablecoin payroll',sources:[{url:'https://example.com'}]}]},revisions:[{id:'old',after:{summary:'Outdated xyz fact'}}]}]}});
 test('D1 SQLite adapter imports real graph SQL and scopes all search/graph records by tenant',async t=>{
@@ -27,4 +27,9 @@ test('Worker verifies Supabase account and cannot be steered by owner query para
   assert.equal((await handle(new Request('https://brain.example/knowledge-api/companies'),env,fetcher)).status,401);
   const response=await handle(req('companies?owner=bob'),env,fetcher);assert.equal((await response.json())[0].label,'alice');
   const blocked=await handle(new Request('https://brain.example/knowledge-api/companies',{headers:{Authorization:'Bearer alice',Origin:'https://evil.example'}}),env,fetcher);assert.equal(blocked.status,403);
+});
+test('original app origins receive explicit CORS preflight while unknown origins are rejected',async t=>{
+  const env={DB:d1(t),KG_ALLOWED_ORIGINS:'https://gtm-brain-alpha.vercel.app,https://iconic-gtm-context.ovalwhale8.chatgpt.site'};
+  for(const origin of env.KG_ALLOWED_ORIGINS.split(',')){const req=new Request('https://worker.example/knowledge-api/companies',{method:'OPTIONS',headers:{Origin:origin,'Access-Control-Request-Headers':'authorization'}});const response=withCors(await handle(req,env),req,env);assert.equal(response.status,204);assert.equal(response.headers.get('Access-Control-Allow-Origin'),origin);}
+  assert.equal((await handle(new Request('https://worker.example/knowledge-api/companies',{method:'OPTIONS',headers:{Origin:'https://evil.example'}}),env)).status,403);
 });

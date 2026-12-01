@@ -2,6 +2,8 @@ import {CloudGraph} from './graph.mjs';
 import {ensureJobs,tick,researchStatus} from './research.mjs';
 import {coverage} from './enrichment.mjs';
 const json=(data,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
+function allowedOrigin(request,env){const origin=request.headers.get('Origin');return !origin||origin===new URL(request.url).origin||String(env.KG_ALLOWED_ORIGINS||'').split(',').map(s=>s.trim()).includes(origin);}
+export function withCors(response,request,env){const origin=request.headers.get('Origin');if(!origin||!allowedOrigin(request,env))return response;const headers=new Headers(response.headers);headers.set('Access-Control-Allow-Origin',origin);headers.set('Vary','Origin');headers.set('Access-Control-Allow-Headers','Authorization, Content-Type');headers.set('Access-Control-Allow-Methods','GET, POST, PUT, OPTIONS');return new Response(response.body,{status:response.status,headers});}
 async function boundedBody(request,limit){
   if(Number(request.headers.get('Content-Length')||0)>limit)throw Error('Request too large');
   const reader=request.body?.getReader();if(!reader)return new Uint8Array();const parts=[];let size=0;
@@ -11,7 +13,8 @@ async function boundedBody(request,limit){
 export async function handle(request,env,fetcher=fetch,ctx){
   const url=new URL(request.url);
   if(!url.pathname.startsWith('/knowledge-api/'))return env.ASSETS.fetch(request);
-  if(request.headers.get('Origin')&&request.headers.get('Origin')!==url.origin)return json({error:'Cross-origin access denied'},403);
+  if(!allowedOrigin(request,env))return json({error:'Cross-origin access denied'},403);
+  if(request.method==='OPTIONS')return new Response(null,{status:204});
   const auth=request.headers.get('Authorization');if(!/^Bearer .+/.test(auth??''))return json({error:'Sign in to access research'},401);
   const headers={apikey:env.KG_SUPABASE_KEY,Authorization:auth},base=new URL(env.KG_SUPABASE_URL);
   const userResponse=await fetcher(new URL('/auth/v1/user',base),{headers,signal:AbortSignal.timeout(20000)});
@@ -40,4 +43,4 @@ export async function handle(request,env,fetcher=fetch,ctx){
   }
   return json({error:'Not found'},404);
 }
-export default {async fetch(request,env,ctx){try{return await handle(request,env,fetch,ctx);}catch{return json({error:'Research request failed. Check format, size, and free-tier quotas, then retry.'},400);}},async scheduled(event,env,ctx){ctx.waitUntil(tick(env.DB,null,{ai:env.AI}));}};
+export default {async fetch(request,env,ctx){let response;try{response=await handle(request,env,fetch,ctx);}catch{response=json({error:'Research request failed. Check format, size, and free-tier quotas, then retry.'},400);}return withCors(response,request,env);},async scheduled(event,env,ctx){ctx.waitUntil(tick(env.DB,null,{ai:env.AI}));}};

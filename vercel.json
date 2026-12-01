@@ -2,5 +2,10 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": null,
   "buildCommand": "",
-  "outputDirectory": "dist"
+  "outputDirectory": "dist",
+  "rewrites": [
+    {"source":"/knowledge-api/:path*","destination":"https://iconic-gtm-brain.iconic-gtm-cloudflare.workers.dev/knowledge-api/:path*"},
+    {"source":"/vendor/officeparser.browser.mjs","destination":"https://iconic-gtm-brain.iconic-gtm-cloudflare.workers.dev/vendor/officeparser.browser.mjs"},
+    {"source":"/vendor/pdf.worker.min.mjs","destination":"https://iconic-gtm-brain.iconic-gtm-cloudflare.workers.dev/vendor/pdf.worker.min.mjs"}
+  ]
 }
