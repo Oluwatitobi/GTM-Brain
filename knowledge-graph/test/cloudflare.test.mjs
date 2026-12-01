@@ -33,3 +33,15 @@ test('original app origins receive explicit CORS preflight while unknown origins
   for(const origin of env.KG_ALLOWED_ORIGINS.split(',')){const req=new Request('https://worker.example/knowledge-api/companies',{method:'OPTIONS',headers:{Origin:origin,'Access-Control-Request-Headers':'authorization'}});const response=withCors(await handle(req,env),req,env);assert.equal(response.status,204);assert.equal(response.headers.get('Access-Control-Allow-Origin'),origin);}
   assert.equal((await handle(new Request('https://worker.example/knowledge-api/companies',{method:'OPTIONS',headers:{Origin:'https://evil.example'}}),env)).status,403);
 });
+test('Brain layer updates return current sourced claims only for the verified company and account',async t=>{
+  const db=d1(t),g=new CloudGraph(db,'alice:w',1);await g.sync(row('alice'));
+  await db.batch([
+    db.prepare('INSERT INTO nodes VALUES(?,?,?,?,?,?,?,?)').bind('alice:w',0,'product-node','__shared__','product','Acme Payroll','{}',1),
+    db.prepare('INSERT INTO auto_sources VALUES(?,?,?,?,?,?)').bind('alice:w','same-id','https://acme.com/product','doc','hash','2026-12-01'),
+    db.prepare('INSERT INTO claims VALUES(?,?,?,?,?,?,?,?,?,?)').bind('claim','alice:w','same-id','product-node','offers_product','Acme Payroll handles payroll for global teams.','https://acme.com/product','2026-12-01','source-supported AI extraction','doc')
+  ]);
+  const env={DB:db,KG_SUPABASE_URL:'https://example.supabase.co',KG_SUPABASE_KEY:'public'},fetcher=async url=>({ok:true,json:async()=>String(url).includes('/auth/')?{id:'alice'}:[row('alice')]});
+  const response=await handle(new Request('https://brain.example/knowledge-api/layer-updates?company=same-id',{headers:{Authorization:'Bearer alice'}}),env,fetcher),data=await response.json();
+  assert.equal(data.accountOwnerId,'alice');assert.equal(data.workspaceId,'w');assert.equal(data.entries[0].layer,'offerings');assert.equal(data.entries[0].data.name,'Acme Payroll');
+  await assert.rejects(handle(new Request('https://brain.example/knowledge-api/layer-updates?company=other-account-company',{headers:{Authorization:'Bearer alice'}}),env,fetcher),/Unknown company/);
+});
