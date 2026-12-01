@@ -1,4 +1,6 @@
 import {CloudGraph} from './graph.mjs';
+import {ensureJobs,tick,researchStatus} from './research.mjs';
+import {coverage} from './enrichment.mjs';
 const json=(data,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
 async function boundedBody(request,limit){
   if(Number(request.headers.get('Content-Length')||0)>limit)throw Error('Request too large');
@@ -6,7 +8,7 @@ async function boundedBody(request,limit){
   for(;;){const {done,value}=await reader.read();if(done)break;size+=value.length;if(size>limit){await reader.cancel();throw Error('Request too large');}parts.push(value);}
   const bytes=new Uint8Array(size);let offset=0;for(const p of parts){bytes.set(p,offset);offset+=p.length;}return bytes;
 }
-export async function handle(request,env,fetcher=fetch){
+export async function handle(request,env,fetcher=fetch,ctx){
   const url=new URL(request.url);
   if(!url.pathname.startsWith('/knowledge-api/'))return env.ASSETS.fetch(request);
   if(request.headers.get('Origin')&&request.headers.get('Origin')!==url.origin)return json({error:'Cross-origin access denied'},403);
@@ -20,8 +22,12 @@ export async function handle(request,env,fetcher=fetch){
   const rows=await response.json();if(rows.length!==1)return json({error:'Save your new workspace and retry.'},409);
   const row=rows[0],p=row.payload;if(row.user_id!==user.id||p?.accountOwnerId!==user.id||typeof p.workspaceId!=='string'||!p.workspaceId)return json({error:'Workspace ownership requires review'},403);
   const graph=new CloudGraph(env.DB,user.id+':'+p.workspaceId,Number(row.revision));await graph.sync(row);
+  if(ctx)await ensureJobs(env.DB,graph.tenant,p.companies);
   const route=url.pathname.slice('/knowledge-api'.length),company=url.searchParams.get('company');
-  if(request.method==='GET'&&route==='/config')return json({browserExtraction:true});
+  if(ctx&&['/sync','/research-status'].includes(route))ctx.waitUntil(tick(env.DB,graph.tenant,{ai:env.AI,limit:1,companyId:company||p.selected}));
+  if(request.method==='GET'&&route==='/research-status')return json({jobs:await researchStatus(env.DB,graph.tenant),coverage:company?await coverage(env.DB,graph.tenant,company):null});
+  if(request.method==='GET'&&route==='/brief')return json({...await graph.context(company,'pricing product customer funding hiring buyer competition'),coverage:await coverage(env.DB,graph.tenant,company)});
+  if(request.method==='GET'&&route==='/config')return json({browserExtraction:true,automaticResearch:true});
   if(request.method==='GET'&&route==='/companies')return json(await graph.companies());
   if(request.method==='GET'&&route==='/stats')return json(await graph.stats());
   if(request.method==='POST'&&route==='/sync')return json(await graph.stats());
@@ -34,4 +40,4 @@ export async function handle(request,env,fetcher=fetch){
   }
   return json({error:'Not found'},404);
 }
-export default {async fetch(request,env){try{return await handle(request,env);}catch{return json({error:'Research request failed. Check format, size, and free-tier quotas, then retry.'},400);}}};
+export default {async fetch(request,env,ctx){try{return await handle(request,env,fetch,ctx);}catch{return json({error:'Research request failed. Check format, size, and free-tier quotas, then retry.'},400);}},async scheduled(event,env,ctx){ctx.waitUntil(tick(env.DB,null,{ai:env.AI}));}};

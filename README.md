@@ -1,6 +1,6 @@
 ﻿# Iconic GTM Brain
 
-SQLite research graph, document ingestion and cited retrieval: see [knowledge-graph/README.md](knowledge-graph/README.md). It runs as a persistent local companion to the Supabase app.
+SQLite research graph, automatic public company research, sourced AI entity extraction, document ingestion and cited retrieval: see [knowledge-graph/README.md](knowledge-graph/README.md). The hosted free-tier app runs on Cloudflare Workers/D1; local SQLite tooling is also included.
 
 Serve `dist/` over HTTP to use the account experience. The owner's central Supabase public configuration is set in `dist/auth-config.js`: see SUPABASE-SETUP.md for database and redirect setup.
 

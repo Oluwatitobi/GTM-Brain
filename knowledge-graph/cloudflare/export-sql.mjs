@@ -2,13 +2,15 @@
 // Research output is private: write it outside Git (for example private-data/seed.sql).
 import {readFile,writeFile} from 'node:fs/promises';
 import {CloudGraph} from './graph.mjs';
+import {ensureJobs} from './research.mjs';
 const [input,expectedOwner,output]=process.argv.slice(2);if(!output)throw Error('Usage: node export-sql.mjs workspace.json owner-uuid private-output.sql');
 const row=JSON.parse(await readFile(input,'utf8')),p=row.payload;
 if(row.user_id!==expectedOwner||p?.accountOwnerId!==expectedOwner||!p.workspaceId)throw Error('Workspace ownership is invalid');
 const literal=v=>v===null?'NULL':typeof v==='number'?String(v):"'"+String(v).replaceAll("'","''")+"'";
 let statements=[],complete=false;
-const db={prepare(sql){return {bind(...params){return {sql,params,async first(){return complete?{revision:Number(row.revision)}:null;}};}};},async batch(list){statements=list;complete=true;}};
-await new CloudGraph(db,expectedOwner+':'+p.workspaceId,Number(row.revision)).sync(row);
+const db={prepare(sql){return {bind(...params){return {sql,params,async first(){return complete?{revision:Number(row.revision)}:null;}};}};},async batch(list){statements.push(...list);complete=true;}};
+if(!process.argv.includes('--jobs-only'))await new CloudGraph(db,expectedOwner+':'+p.workspaceId,Number(row.revision)).sync(row);
+await ensureJobs(db,expectedOwner+':'+p.workspaceId,p.companies);
 const lines=['CREATE TABLE IF NOT EXISTS seed_parts(id TEXT,part INTEGER,body TEXT,PRIMARY KEY(id,part));'];let serial=0;
 for(const {sql,params} of statements){
   const values=params.map(value=>{

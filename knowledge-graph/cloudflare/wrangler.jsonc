@@ -3,6 +3,8 @@
   "name": "iconic-gtm-brain",
   "main": "worker.mjs",
   "compatibility_date": "2026-12-01",
+  "ai": {"binding": "AI"},
+  "triggers": {"crons": ["*/15 * * * *"]},
   "assets": {"directory": "../../dist", "binding": "ASSETS", "run_worker_first": ["/knowledge-api/*"]},
   "vars": {
     "KG_SUPABASE_URL": "https://ojegmdlcydpbkjvvsdqj.supabase.co",
